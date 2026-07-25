@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -9,8 +9,22 @@ description = "Compose a language model from scratch — and learn how it works.
 readme = "README.md"
 requires-python = ">=3.10"
 authors = [{ name = "Bayram Kotan" }]
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 keywords = ["llm", "gpt", "transformer", "education", "pyside6", "from-scratch"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Education",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Education",
+    "Operating System :: OS Independent",
+]
 dependencies = [
     "torch>=2.1",
     "PySide6>=6.6",
@@ -18,6 +32,11 @@ dependencies = [
 
 [project.optional-dependencies]
 bpe = ["tiktoken>=0.5"]
+
+[project.urls]
+Homepage = "https://github.com/bayramkotan/LLMcompoz"
+Repository = "https://github.com/bayramkotan/LLMcompoz"
+Issues = "https://github.com/bayramkotan/LLMcompoz/issues"
 
 [project.scripts]
 llmcompoz = "llmcompoz.cli:main"
