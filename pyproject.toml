@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "llmcompoz"
-version = "0.1.0"
+version = "0.1.1"
 description = "Compose a language model from scratch — and learn how it works. PySide6 educational GUI + CLI."
 readme = "README.md"
 requires-python = ">=3.10"

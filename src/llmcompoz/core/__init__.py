@@ -1,1 +1,1 @@
-from . import config, tokenizer, attention, model, trainer, sampler  # noqa: F401
+"""Core: the from-scratch model, plus runtimes for external models."""

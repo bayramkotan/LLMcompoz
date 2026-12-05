@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections import Counter
 import json
+import re
 from pathlib import Path
 
 
@@ -55,21 +56,32 @@ class BPETokenizer:
     This is the same core idea GPT-2 uses, stripped to its essence.
     """
 
+    # A word, with the space in front of it, or a run of whitespace. Merging never crosses
+    # one of these, which is what keeps "the cat the cat …" from collapsing into one giant
+    # token: GPT-2 splits the same way before it merges anything.
+    _PIECES = re.compile(r"\s*\S+|\s+")
+
     def __init__(self, target_vocab: int = 512) -> None:
         self.target_vocab = target_vocab
         self.merges: dict[tuple[int, int], int] = {}   # pair -> new id
         self.vocab: dict[int, bytes] = {i: bytes([i]) for i in range(256)}
 
+    @classmethod
+    def _split(cls, text: str) -> list[list[int]]:
+        return [list(piece.encode("utf-8")) for piece in cls._PIECES.findall(text)]
+
     def train(self, text: str, on_merge=None) -> None:
-        ids = list(text.encode("utf-8"))
+        pieces = self._split(text)
         n_merges = max(0, self.target_vocab - 256)
         for i in range(n_merges):
-            pairs = Counter(zip(ids, ids[1:]))
+            pairs = Counter()
+            for ids in pieces:
+                pairs.update(zip(ids, ids[1:]))
             if not pairs:
                 break
             pair = pairs.most_common(1)[0][0]
             new_id = 256 + i
-            ids = self._merge(ids, pair, new_id)
+            pieces = [self._merge(ids, pair, new_id) for ids in pieces]
             self.merges[pair] = new_id
             self.vocab[new_id] = self.vocab[pair[0]] + self.vocab[pair[1]]
             if on_merge:
@@ -92,11 +104,13 @@ class BPETokenizer:
         return len(self.vocab)
 
     def encode(self, s: str) -> list[int]:
-        ids = list(s.encode("utf-8"))
-        # apply merges in the order they were learned
-        for pair, new_id in self.merges.items():
-            ids = self._merge(ids, pair, new_id)
-        return ids
+        out: list[int] = []
+        for ids in self._split(s):
+            # the merges are applied in the order they were learned, within a piece only
+            for pair, new_id in self.merges.items():
+                ids = self._merge(ids, pair, new_id)
+            out += ids
+        return out
 
     def decode(self, ids: list[int]) -> str:
         data = b"".join(self.vocab[i] for i in ids)
