@@ -1,6 +1,6 @@
 """Build the application that needs no Python, for the system this runs on.
 
-    python packaging/build_app.py 0.1.3
+    python packaging/build_app.py 0.1.4
 
 Makes one file in dist-app/: a portable .exe, an AppImage, or a zip with LLMcompoz.app in it. Needs llmcompoz itself,
 PyInstaller and pip in the Python that runs it. PyTorch is not packed: the application fetches it when it is wanted.

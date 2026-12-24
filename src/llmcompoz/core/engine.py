@@ -25,7 +25,7 @@ from pathlib import Path
 
 from .hub import Cancelled, HubError, _open, fetch
 from .machine import NO_WINDOW, cores, gpus
-from .deps import clean_env
+from .deps import clean_env, put_in_place
 from .paths import L, data_dir, settings
 
 RELEASES = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=20"
@@ -137,8 +137,7 @@ def install(variant: str = "", on_progress=None, should_stop=None) -> Path:
         if os.name != "nt":
             program.chmod(0o755)
         version(program)                                  # it must start before it replaces the old one
-        shutil.rmtree(engine_dir(), ignore_errors=True)
-        fresh.replace(engine_dir())
+        put_in_place(fresh, engine_dir())
     finally:
         shutil.rmtree(fresh, ignore_errors=True)
         archive.unlink(missing_ok=True)

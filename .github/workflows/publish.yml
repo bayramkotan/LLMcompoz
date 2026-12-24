@@ -135,6 +135,11 @@ jobs:
           path: artifacts/
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "$GITHUB_REF_NAME" $(find artifacts -type f ! -name release-notes.md) --repo "$GITHUB_REPOSITORY"
-          --title "LLMcompoz ${GITHUB_REF_NAME#v}" --notes-file artifacts/release-notes/release-notes.md
+        # "Re-run failed jobs" comes here a second time: what was missing is then added to the release
+        run: |
+          files=$(find artifacts -type f ! -name release-notes.md)
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" $files --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$GITHUB_REF_NAME" $files --repo "$GITHUB_REPOSITORY" --title "LLMcompoz ${GITHUB_REF_NAME#v}" --notes-file artifacts/release-notes/release-notes.md
+          fi

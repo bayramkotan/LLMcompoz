@@ -39,6 +39,19 @@ def clean_env() -> dict:
     return env
 
 
+def put_in_place(fresh: Path, target: Path) -> None:
+    """Rename a finished folder. On Windows a virus scanner may still be reading its files: wait for it a little."""
+    shutil.rmtree(target, ignore_errors=True)
+    for wait in (0.5, 1, 2, 4, 8, 0):
+        try:
+            fresh.replace(target)
+            return
+        except PermissionError:
+            if os.name != "nt" or not wait:
+                raise
+            time.sleep(wait)
+
+
 def private_dir() -> Path:
     v = sys.version_info
     return data_dir() / "pylibs" / f"{sys.implementation.name}{v.major}{v.minor}-{platform.machine().lower()}"
@@ -125,8 +138,7 @@ def install_torch(variant: str = "cpu", on_line=None, should_stop=None) -> None:
             raise RuntimeError("\n".join(tail))
         if not (staging / "torch").is_dir():
             raise RuntimeError("pip finished but there is no torch folder:\n" + "\n".join(tail))
-        shutil.rmtree(target, ignore_errors=True)
-        staging.replace(target)
+        put_in_place(staging, target)
     finally:
         if proc.poll() is None:
             proc.kill()

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4
+
+- Fixed: the Windows application could not install PyTorch, because the pip inside it did not find its own files. Every application is now checked for this before a release.
+- Fixed: on Windows the Tokens page was a little wider than its place in the window. Tokens and Network are narrower.
+- On Windows, an installation waits for a virus scanner that still holds its files.
+
 ## 0.1.3
 
 - **A new look.** Deep and light grounds with real colour, cards, icons, and tokens in five colours so that neighbours can be told apart. Building, running and learning have a colour each. Eight themes, chosen from small pictures of themselves (bottom left, or View, Theme).

@@ -1,4 +1,5 @@
 """The window, without a screen."""
+import sys
 import time
 
 import pytest
@@ -56,7 +57,9 @@ def test_every_page_opens_and_explains_itself(window, fake_hub, language, look, 
         window.notes.tab.button_for("words").click()
         assert not window.grab().isNull()
         if size == 1.0 and key != "academy":              # beside the menu and the notes of a window as it first opens
-            assert window.pages[key].minimumSizeHint().width() <= 1440 - 206 - 300, key
+            # letters come out up to 4% wider on Windows: elsewhere, leave room for that
+            room = (1440 - 206 - 300) / (1 if sys.platform == "win32" else 1.05)
+            assert window.pages[key].minimumSizeHint().width() <= room, key
 
 
 def test_every_lesson_opens(window):

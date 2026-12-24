@@ -215,8 +215,8 @@ class TokensPage(Page):
         self.word = text(L("Öğrenme sırasıyla birleştirmeler. Birine tıkla, cümlenin o andaki hâlini gör.",
                            "The merges in the order they were learned. Click one to see the sentence as it was cut then."), "small")
         self.busy = text("", "small")
-        self.size.setFixedWidth(theme.px(260))
-        control = hold(row(column(self.kind, self.busy, spacing=4), self.size, None, *self.figures, spacing=26), "sheet")
+        self.size.setFixedWidth(theme.px(230))
+        control = hold(row(column(self.kind, self.busy, spacing=4), self.size, None, *self.figures, spacing=16), "sheet")
         control.layout().setContentsMargins(16, 12, 20, 12)
         self.lower = card(self.word, self.table, spacing=6)
         self.lower.layout().setStretch(1, 1)
@@ -538,9 +538,9 @@ class NetworkPage(Page):
         self.compare, self.problem = text("", "soft"), text("", "bad")
         left = hold(column(text(L("Boy", "Size"), "head"), self.size, self.layers, self.heads, self.width_, self.context,
                            text(L("Tarif", "Recipe"), "head"), self.recipe, grid, None, spacing=10, margins=(14, 12, 14, 12)), "sheet")
-        left.setFixedWidth(theme.px(272))
+        left.setFixedWidth(theme.px(256))
         right = hold(column(card(self.total, self.ledger, self.compare, self.problem), None))
-        right.setFixedWidth(theme.px(256))
+        right.setFixedWidth(theme.px(236))
         middle = hold(column(self.diagram, margins=(6, 8, 6, 8)), "sheet")
         body = row(left, middle, right, spacing=12)
         body.setStretch(1, 1)
