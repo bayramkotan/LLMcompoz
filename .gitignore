@@ -3,9 +3,15 @@ __pycache__/
 .venv/
 venv/
 env/
-checkpoints/
-*.pt
 build/
 dist/
 *.egg-info/
+.pytest_cache/
+.ruff_cache/
 .DS_Store
+*.pt
+*.gguf
+# kept on the author's own computer only
+*Handoff*.md
+*HANDOFF*.md
+*TODO*.md

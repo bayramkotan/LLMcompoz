@@ -1,112 +1,73 @@
 # LLMcompoz
 
-**Compose a language model from scratch — and learn how it works.**
+Build a language model from nothing and see what every part does. Or download one that others have trained, chat with it, and turn your computer into a language model server.
 
-LLMcompoz is a PySide6 desktop app (with a matching Qt-free CLI) that walks you
-through building a GPT-style language model from nothing: a tokenizer you watch
-split text into chips, a transformer you assemble with four sliders while the
-parameter count moves, a training loop that draws its own loss curve, and a
-generation panel where you scrub `temperature` and `top-k` and watch tokens
-appear one at a time.
+![The training page: loss falling, and what the model writes at each step](https://raw.githubusercontent.com/bayramkotan/LLMcompoz/main/docs/training.png)
 
-It also runs models you did not train. Point it at a `.gguf` file or a
-transformers folder and it reads the architecture straight out of the header —
-layer count, head count, grouped-query attention, quantization scheme and the
-KV-cache cost — **without loading a single weight**. That inspection is the part
-a model runner normally hides.
+## Install
 
-Nothing is behind a framework `Trainer`. Every core file is meant to be read top
-to bottom: the attention maths, the training step, the sampling loop.
+```bash
+pipx install llmcompoz        # or: pip install llmcompoz, inside a virtual environment
+llmcompoz                     # opens the window
+```
 
-## The screens
+Python 3.10 or newer on Linux, Windows or macOS. The first install is small. Two larger things are fetched only when you first need them, into the program's own folder:
 
-| | | |
+| | needed for | size |
 |---|---|---|
-| **01 Veri** | the text to learn from | character, word and vocabulary counts as you type |
-| **02 Tokenizer** | text → numbers | char vs from-scratch BPE, with the live split shown as coloured chips and ids |
-| **03 Model** | the shape of the network | four sliders, live parameter count, and the full per-layer breakdown |
-| **04 Eğitim** | training, watched | live loss curve on a worker thread, step rate, working Stop, checkpoints |
-| **05 Üretim** | the model writes | streaming tokens, temperature and top-k explained as you move them |
-| **Hazır modeller** | models you downloaded | GGUF and transformers library, architecture read from the file header |
-| **Öğren** | the ideas behind each control | eight notes, grouped by the stage they explain |
+| PyTorch | building, training, X-ray | about 200 MB (processor) or 3 GB (NVIDIA) |
+| llama.cpp | running downloaded models | 30 to 60 MB |
 
-## Layout
+## Build your own
 
-```
-src/llmcompoz/
-├── core/              # the actual ML — readable, framework-free
-│   ├── tokenizer.py       # CharTokenizer + BPE with word-boundary pre-tokenisation
-│   ├── attention.py       # multi-head causal self-attention
-│   ├── model.py           # GPT: embeddings → blocks → head
-│   ├── trainer.py         # explicit training loop with callbacks and stop()
-│   ├── sampler.py         # streaming generation
-│   ├── config.py          # ModelConfig / TrainConfig
-│   ├── gguf_meta.py       # pure-Python GGUF header reader
-│   └── runtime/           # one interface, two engines (llama.cpp, transformers)
-├── gui/
-│   ├── theme.py           # one palette, one type scale, one stylesheet
-│   ├── widgets.py         # cards, stat tiles, the loss chart
-│   ├── state.py           # what the panels share
-│   └── panels/            # one file per screen
-├── learn/content.py   # the teaching notes, shared by the window and the CLI
-└── cli.py             # Qt-free llmcompoz command
-```
+1. **Text.** Start with one of five ready texts or give it your own.
+2. **Tokens.** Watch byte-pair encoding learn the pieces, and replay it merge by merge.
+3. **Network.** Set layers, heads, width and context. Take today's recipe (RoPE, RMSNorm, SwiGLU, grouped-query attention) or GPT-2's, or mix them. Click a part to read what it does.
+4. **Training.** See the loss on text it was taught and text it was never shown, and read what the model writes as it learns. The smallest story model takes a minute or two on a laptop processor.
+5. **Write.** Every token is a tile. Click one to see what could have stood in its place.
 
-## Quick start
+Everything is plain, readable PyTorch written for this program: the tokenizer, the transformer, the training loop and the sampler. A finished model can be exported as a GGUF file that LM Studio, Ollama and llama.cpp open.
 
-**Linux**
-```bash
-cd ~/Github/LLMcompoz
-python3.13 -m venv .venv && source .venv/bin/activate
-pip install -e .
-llmcompoz-gui
+![X-ray of a downloaded model: what each layer would write next](https://raw.githubusercontent.com/bayramkotan/LLMcompoz/main/docs/xray.png)
+
+**X-ray** opens a model up: attention head by head, the logit lens layer by layer, the surprise at each token. It works on your own models and on downloaded Llama, Qwen2, Qwen3 and GPT-2 files.
+
+## Run ready-made ones
+
+- **Discover** searches Hugging Face and says which files fit your computer. It can look inside a model without downloading it.
+- **Chat** runs entirely on your computer and keeps the conversations there.
+- **Library** also finds the models LM Studio, Jan and the Hugging Face tools have already downloaded.
+- **Server** speaks OpenAI's protocol at `http://localhost:1234/v1`:
+
+```python
+from openai import OpenAI
+client = OpenAI(base_url="http://localhost:1234/v1", api_key="anything")
+print(client.chat.completions.create(model="qwen3-0-6b-q4-k-m",
+      messages=[{"role": "user", "content": "Hello"}]).choices[0].message.content)
 ```
 
-**Windows (PowerShell)**
-```powershell
-cd C:\Github\LLMcompoz
-py -3.13 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -e .
-llmcompoz-gui
-```
+## Learn
 
-PyTorch has no wheels for Python 3.14 yet — use 3.13 or earlier.
+The Academy has 17 lessons, from "what does a language model do" to quantization and the logit lens. Each comes in a plain and an in-depth version, with a small thing to try, the lines of this program that do it, and the original papers. The **Side by side** page sets a downloaded model's layers next to the network you are building.
 
-## The command line
-
-Everything the window does, without a display:
+## Without the window
 
 ```bash
-llmcompoz info                                  # version, torch, device
-llmcompoz tokenize data/tiny.txt --bpe 512      # vocabulary and the first ids
-llmcompoz train data/tiny.txt --steps 2000      # train and write a checkpoint
-llmcompoz generate "To be" --ckpt checkpoints/model_latest.pt --data data/tiny.txt
-llmcompoz models                                # the local model library
-llmcompoz models --inspect model.gguf           # architecture, without loading it
-llmcompoz learn attention                       # the teaching notes
+llmcompoz train stories-en --steps 300        # or a text file of your own
+llmcompoz generate compoz/my-model "One day"
+llmcompoz export compoz/my-model -o my-model.gguf
+llmcompoz search qwen3
+llmcompoz pull unsloth/Qwen3-0.6B-GGUF
+llmcompoz chat qwen3-0-6b-q4-k-m
+llmcompoz serve --port 1234
+llmcompoz learn attention
 ```
 
-## Optional engines
+## Good to know
 
-The from-scratch half needs only torch. Running downloaded models is opt-in,
-because `llama-cpp-python` compiles:
+- The interface is in Turkish and English and follows your system; change it in Tools, Settings.
+- The server answers only to your own computer unless you open it to the network. Set a key when you do.
+- Models trained here are small and raw. They continue a text; they do not answer questions.
+- Nothing is sent anywhere, except requests to Hugging Face, GitHub, PyTorch and PyPI for downloads and the version check, which can be turned off.
 
-```bash
-pip install llmcompoz[gguf]    # run .gguf models through llama.cpp
-pip install llmcompoz[hf]      # run transformers models, inspect their layers
-pip install llmcompoz[all]
-```
-
-Browsing and inspecting models needs neither — the header reader is pure Python.
-
-## Status
-
-`v0.1.1` — the seven screens are real and wired to the core; the from-scratch
-pipeline runs end to end; GGUF/transformers models are listed and inspected.
-Loading and chatting with a downloaded model, and the OpenAI-compatible server,
-are next.
-
-## License
-
-MIT
+MIT licence. Typefaces: Archivo and JetBrains Mono (SIL Open Font License), included under changed names.
