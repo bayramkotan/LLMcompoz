@@ -279,10 +279,11 @@ def _parse(fh, source: str, size: int, full: bool) -> ModelFile:
     n_tensors, n_facts = num("Q"), num("Q")
     if n_tensors > 1_000_000 or n_facts > 1_000_000:
         raise GGUFError("this does not look like a GGUF file")
-    meta = {}
+    meta, facts_start = {}, fh.tell()
     for _ in range(n_facts):
         key = string()
         meta[key] = value(num("I"))
+    facts_end = fh.tell()
     tensors = []
     for _ in range(n_tensors):
         name, dims = string(), num("I")
@@ -290,7 +291,9 @@ def _parse(fh, source: str, size: int, full: bool) -> ModelFile:
         tensors.append(Tensor(name, shape, num("I"), num("Q")))
     align = meta.get("general.alignment", 32)
     start = (fh.tell() + align - 1) // align * align
-    return ModelFile(source, size or getattr(fh, "size", 0), meta, tensors, start)
+    out = ModelFile(source, size or getattr(fh, "size", 0), meta, tensors, start)
+    out.facts = (facts_start, facts_end, n_facts)
+    return out
 
 
 # ------------------------------------------------------------------ writing
@@ -347,6 +350,62 @@ class Writer:
             for *_, data in self.tensors:
                 f.write(data + b"\0" * (-len(data) % 32))
         os.replace(tmp, path)
+
+
+def pack_q8(array) -> bytes:
+    """Rows of numbers in blocks of 32: one scale and 32 whole numbers from -127 to 127."""
+    import numpy as np
+
+    b = array.astype(np.float32).reshape(-1, 32)
+    scale = np.abs(b).max(1, keepdims=True) / 127
+    whole = np.rint(np.divide(b, scale, out=np.zeros_like(b), where=scale > 0)).astype(np.int8)
+    return np.concatenate((scale.astype("<f2").view(np.uint8).reshape(-1, 2), whole.view(np.uint8)), 1).tobytes()
+
+
+def rewrite(source: Path, target: Path, new: dict) -> Path:
+    """Copy a file with some of its weights replaced. new: name -> float32 array, rows first. A replaced weight is
+    stored in 8 bits where the rest is quantized, and in 16 where it is not."""
+    import numpy as np
+
+    f = read(source)
+    if f.parts > 1:
+        raise GGUFError("a model in several files cannot be rewritten")
+    align = f.meta.get("general.alignment", 32)
+    start, end, n_facts = f.facts
+    q8 = next(k for k, v in TYPES.items() if v[0] == "Q8_0")
+    table, plan, offset = [], [], 0
+    for t in f.tensors:
+        kind, size = t.type, t.nbytes
+        if t.name in new:
+            if new[t.name].shape != tuple(t.shape[::-1]):
+                raise GGUFError(f"{t.name}: {new[t.name].shape} does not fit {t.shape[::-1]}")
+            kind = q8 if TYPES[t.type][0] not in ("F32", "F16", "BF16") and t.shape[0] % 32 == 0 else 1
+            size = t.count // 32 * 34 if kind == q8 else t.count * 2
+        table.append(Writer._str(t.name) + struct.pack("<I", len(t.shape)) + struct.pack(f"<{len(t.shape)}Q", *t.shape) + struct.pack("<IQ", kind, offset))
+        plan.append((t, kind, size))
+        offset += (size + align - 1) // align * align
+    target = Path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    part = target.with_name(target.name + ".part")
+    with open(source, "rb") as old, open(part, "wb") as out:
+        old.seek(start)
+        out.write(MAGIC + struct.pack("<IQQ", 3, len(f.tensors), n_facts) + old.read(end - start) + b"".join(table))
+        out.write(b"\0" * (-out.tell() % align))
+        for t, kind, size in plan:
+            if t.name in new:
+                out.write(pack_q8(new[t.name]) if kind == q8 else new[t.name].astype(np.float16).tobytes())
+            else:
+                old.seek(f.data_start + t.offset)
+                left = size
+                while left:
+                    chunk = old.read(min(left, 1 << 24))
+                    if not chunk:
+                        raise GGUFError(f"{Path(source).name} is cut short")
+                    out.write(chunk)
+                    left -= len(chunk)
+            out.write(b"\0" * (-size % align))
+    os.replace(part, target)
+    return target
 
 
 def why_not_exportable(config) -> tuple[str, str] | None:
@@ -410,6 +469,10 @@ def export(project, path: Path, half: bool = True) -> Path:
     w.put("tokenizer.ggml.bos_token_id", 0)
     w.put("tokenizer.ggml.eos_token_id", 0)
     w.put("tokenizer.ggml.add_bos_token", False)
+    if project.chat:
+        from .tune import jinja_for
+
+        w.put("tokenizer.chat_template", jinja_for(project.chat))
 
     small = np.float16 if half else np.float32
 

@@ -11,7 +11,7 @@ from ...core.project import Project
 from .. import theme
 from ..dialogs import tell
 from ..strip import Pipeline
-from ..widgets import button, column, row, text
+from ..widgets import button, card, column, row, text
 from .base import Page
 
 
@@ -46,13 +46,15 @@ class HomePage(Page):
         self.table.cellDoubleClicked.connect(lambda r, _c: self._open(r))
         self.title = text(L("Bilgisayarındaki modeller", "Models on your computer"), "head")
         self.none = text(L("Henüz yok. Yukarıdaki iki düğmeden biriyle başla.", "None yet. Begin with one of the two buttons above."), "soft")
+        box = card(self.title, self.none, self.table)
+        box.layout().setStretch(2, 1)
         doors = row(column(row(self.first, None), self.about, None, spacing=8), column(row(self.other, None), self.ready, None, spacing=8), None, spacing=40)
         self.frame(L("Bir dil modeli, parça parça", "A language model, piece by piece"),
                    L("Metni token'lara böl, ağı kur, eğit, içine bak. Ya da başkalarının eğittiği modelleri bilgisayarında çalıştır.",
                      "Cut a text into tokens, build the network, train it, look inside. Or run models others have trained, on your own computer."),
-                   Pipeline(), doors, self.title, self.none, self.table, None, spacing=18)
-        self.layout().setStretch(6, 100)
-        self.layout().setStretch(7, 1)
+                   Pipeline(), doors, box, None, spacing=18)
+        self.layout().setStretch(3, 0)
+        self.layout().setStretch(4, 1)
         self.items: list[library.Item] = []
         state.library_changed.connect(lambda: self.isVisible() and self.enter())
 
@@ -62,8 +64,8 @@ class HomePage(Page):
         self.ready.setText(L(f"{len(ready)} hazır modelin var. İnternet gerekmez.", f"You have {len(ready)} ready to use. No internet needed.") if ready else
                            L("Önce bir model indirilir; en küçükleri 100 ila 500 MB. Sonrası internetsiz çalışır.",
                              "A model is downloaded first; the smallest are 100 to 500 MB. After that no internet is needed."))
-        self.table.setRowCount(min(12, len(self.items)))
-        for r, i in enumerate(self.items[:12]):
+        self.table.setRowCount(min(8, len(self.items)))
+        for r, i in enumerate(self.items[:8]):
             kind = L(f"senin, {i.project['step']} adım", f"yours, {i.project['step']} steps") if i.kind == "own" else i.info.quant if i.info else "?"
             what = L("Aç", "Open") if i.kind == "own" else L("Sohbet et", "Chat") if i.info else ""
             for c, words in enumerate((i.name, human_count(i.params), kind, what)):
@@ -71,7 +73,7 @@ class HomePage(Page):
                 if c:
                     cell.setForeground(theme.color(theme.p.cyan if c == 3 else theme.p.soft))
                 self.table.setItem(r, c, cell)
-        self.table.setMaximumHeight(theme.px(30) * self.table.rowCount() + 4)
+        self.table.setFixedHeight(theme.px(30) * self.table.rowCount() + 4)
         self.table.setVisible(bool(self.items))
         self.none.setVisible(not self.items)
 

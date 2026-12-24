@@ -13,7 +13,7 @@ from ...core.corpora import corpus
 from ...core.paths import L, human_bytes, human_count
 from ...core.config import Sampling
 from .. import theme
-from ..widgets import (CENTER, LEFT, Bars, Canvas, Choice, Dial, Figure, LossChart, Notice, Sorts, button, column, hold, row,
+from ..widgets import (CENTER, LEFT, Bars, Canvas, card, Choice, Dial, Figure, LossChart, Notice, Sorts, button, column, hold, row,
                        say, scroll, text)
 from .base import Page
 from .make import train_name
@@ -89,14 +89,17 @@ class TrainingPage(Page):
         self.samples.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.samples.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.samples.setVerticalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
-        side = column(self.start, self.name, self.steps, self.batch, self.lr, self.rate, self.dropout, None, self.problem, spacing=11)
-        left = hold(side)
-        left.setFixedWidth(theme.px(230))
-        main = column(self.chart, row(*self.figures.values(), None, spacing=30), self.story,
-                      text(L("Aynı modelin, eğitim boyunca yazdıkları", "What the same model writes as it learns"), "head"), self.samples, spacing=10)
-        main.setStretch(0, 5)
-        main.setStretch(4, 4)
-        body = row(left, hold(main), spacing=24)
+        side = column(self.start, self.name, self.steps, self.batch, self.lr, self.rate, self.dropout, None, self.problem, spacing=11, margins=(16, 16, 16, 14))
+        left = hold(side, "sheet")
+        left.setFixedWidth(theme.px(250))
+        above = card(self.chart, row(*self.figures.values(), None, spacing=30), self.story)
+        above.layout().setStretch(0, 1)
+        below = card(text(L("Aynı modelin, eğitim boyunca yazdıkları", "What the same model writes as it learns"), "head"), self.samples, spacing=6)
+        below.layout().setStretch(1, 1)
+        main = column(above, below, spacing=14)
+        main.setStretch(0, 6)
+        main.setStretch(1, 4)
+        body = row(left, hold(main), spacing=14)
         body.setStretch(1, 1)
         self.frame(L("Eğitim", "Training"),
                    L("Ağ metinden rastgele parçalar okur, her yerde sıradaki token'ı tahmin eder, yanıldıkça bütün sayılarını biraz düzeltir.",
@@ -280,13 +283,14 @@ class WritePage(Page):
                                "Tokens are set here as they are written. Click one to see what could have stood in its place.")
         self.bars, self.which = Bars(10), text("", "head")
         self.why, self.stats = text("", "small"), text("", "small")
-        left = self.dials
-        left.setFixedWidth(theme.px(200))
+        left = card(self.dials)
+        left.setFixedWidth(theme.px(228))
         centre = column(self.prompt, row(self.run, button(L("Temizle", "Clear"), self._clear), None, spacing=10), self.stats, scroll(self.sorts), spacing=10)
         centre.setStretch(3, 1)
-        right = hold(column(self.which, self.why, self.bars, None, spacing=8))
-        right.setFixedWidth(theme.px(235))
-        body = row(column(left, None), hold(centre), right, spacing=22)
+        right = hold(column(card(self.which, self.why, self.bars, spacing=8), None))
+        right.setFixedWidth(theme.px(268))
+        centre.setContentsMargins(16, 14, 16, 14)
+        body = row(column(left, None), hold(centre, "sheet"), right, spacing=14)
         body.setStretch(1, 1)
         self.frame(L("Yazdır", "Write"),
                    L("Model her adımda olasılık dağıtır, zar atılır, seçilen token metne eklenir. Ayarlar yalnızca zarı değiştirir, modeli değil.",
@@ -450,7 +454,7 @@ class Heat(Canvas):
                     g.fillRect(box, theme.color(theme.p.rule, 0.35))
                     continue
                 v = float(self.data[r][c])
-                g.fillRect(box, theme.mix(theme.p.sheet, theme.p.cyan, v ** 0.6))
+                g.fillRect(box, theme.mix(theme.p.field, theme.p.cyan, v ** 0.6))
                 if size > theme.px(34):
                     self.write(g, box, f"{v:.2f}".lstrip("0"), theme.on(theme.mix(theme.p.sheet, theme.p.cyan, v ** 0.6)), theme.mono(8), CENTER)
         for i, label in enumerate(self.labels):
@@ -494,7 +498,7 @@ class HeadGrid(Canvas):
     def set(self, data, head: int) -> None:
         self.data, self.head = data, head
         self.images = []
-        low, high = QColor(theme.p.sheet), QColor(theme.p.cyan)
+        low, high = QColor(theme.p.field), QColor(theme.p.cyan)
         import numpy as np
 
         for a in data:
@@ -555,7 +559,7 @@ class Lens(Canvas):
             self.write(g, QRectF(0, row_ * line, left - 8, line), name, theme.p.soft, theme.font(8.5), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             for t in range(n):
                 label, share = layer[t][0]
-                face = theme.mix(theme.p.sheet, theme.p.cyan, share ** 0.7)
+                face = theme.mix(theme.p.field, theme.p.cyan, share ** 0.7)
                 box = QRectF(left + t * step, row_ * line, step - 2, line - 2)
                 g.fillRect(box, face)
                 self.write(g, box, label[:9], theme.on(face), theme.mono(8), CENTER)
@@ -580,6 +584,7 @@ class XrayPage(Page):
                             ("surprise", L("Şaşkınlık", "Surprise")), ("near", L("Komşular", "Neighbours"))], kind="tab")
         self.view.changed.connect(self._view)
         self.stack = QStackedWidget()
+        self.stack.setObjectName("plain")
         # attention
         self.layer = Dial(L("Katman", "Layer"), [1], 1)
         self.layer.changed.connect(lambda _v: self._attention())
@@ -613,11 +618,13 @@ class XrayPage(Page):
                                          self.tokens, self.near_of, self.near, None, spacing=12)))
         body = row(self.source, self.line, self.button, spacing=10)
         body.setStretch(1, 1)
+        inside = card(self.view, self.stack, spacing=12)
+        inside.layout().setStretch(1, 1)
         self.frame(L("Röntgen", "X-ray"),
                    L("Bir modelin içini aç: kendi eğittiğin ya da indirdiğin. İndirilen dosya bu programın kendi transformer'ına dökülür ve orada çalışır.",
                      "Open a model up: one you trained or one you downloaded. A downloaded file is poured into this program's own transformer and runs there."),
-                   self.notice, body, self.said, self.view, self.stack, spacing=11)
-        self.layout().setStretch(5, 1)
+                   self.notice, body, self.said, inside, spacing=11)
+        self.layout().setStretch(4, 1)
         self.xray = self.model = self.tokenizer = None
         self.name, self.head, self.job, self.held = "", 0, None, (None, None)
         self.items: dict[str, library.Item] = {}

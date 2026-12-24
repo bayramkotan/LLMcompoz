@@ -136,6 +136,86 @@ def test_xray(small):
     assert len(xray.neighbours(small.model, small.tokenizer, x.ids[0], 5)) == 5
 
 
+def test_ready_questions_survive_being_written_and_read():
+    from llmcompoz.core import qa
+
+    for lang in ("tr", "en"):
+        pairs = qa.ready(lang)
+        assert len(pairs) > 150 and qa.parse(qa.to_text(pairs, lang)) == pairs
+    assert qa.parse('{"messages": [{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"}]}\n{"instruction": "x", "output": "z"}') == [("a", "b"), ("x", "z")]
+    assert qa.parse('[{"question": "1", "answer": "2"}]') == [("1", "2")]
+    assert qa.parse("Soru: bir\niki\nCevap: üç\n\nSoru: dört\nCevap: beş") == [("bir\niki", "üç"), ("dört", "beş")]
+    assert qa.parse("just words") == []
+
+
+def test_teaching_grades_answers_only_and_leaves_the_original(small):
+    from llmcompoz.core import tune
+    from llmcompoz.core.project import Project
+
+    pairs = [("kim", "Ali"), ("ne", "top"), ("kedi", "süt"), ("nasıl", "iyi")] * 2
+    p = tune.tuned_project(small, tune.WORDS["tr"])
+    form = tune.PlainFormat(p.chat)
+    t = tune.Tuner(p.model, p.tokenizer, pairs, form, steps=150, batch=8, lr=5e-3)
+    ids, start = t.rows[0]
+    _x, y = t._table([(ids, start)])
+    assert (y[0] == -100).sum() == start - 1 and y[0, -1] == p.tokenizer.eot_id
+    t.run()
+    assert [tune.answer(p.model, p.tokenizer, form, q) for q in ("kim", "kedi")] == ["Ali", "süt"]
+    again = Project.load(p.save())
+    assert again.chat == tune.WORDS["tr"] and again.folder != small.folder and small.chat is None
+
+
+def test_lora_begins_as_the_original_and_ends_in_the_weights(small):
+    torch = pytest.importorskip("torch")
+    import copy
+
+    from llmcompoz.core import tune
+
+    model = copy.deepcopy(small.model)
+    x = torch.tensor([small.tokenizer.encode("Ali topu")])
+    before = model(x)
+    assert 0 < tune.add_lora(model, 2) < small.config.n_params() and torch.equal(model(x), before)
+    with torch.no_grad():
+        model.blocks[0].attn.q.b.fill_(0.1)
+    during = model(x)
+    changed = tune.merge_lora(model)
+    assert not torch.allclose(during, before) and torch.allclose(model(x), during, atol=1e-5)
+    assert "blocks.0.attn.q.weight" in changed and model.count() == small.config.n_params()
+
+
+@pytest.mark.parametrize("half", [True, False])
+def test_a_tuned_file_differs_only_where_it_learned(small, tmp_path, half):
+    np = pytest.importorskip("numpy")
+    from llmcompoz.core import gguf, gguf_load, tune
+
+    source = gguf.export(small, tmp_path / "a.gguf", half)
+    model, tok, _ = gguf_load.load(source)
+    tune.add_lora(model, 2)
+    import torch
+
+    with torch.no_grad():
+        model.blocks[1].mlp.up.b.fill_(0.05)
+    out = tune.write_tuned(source, model, tune.merge_lora(model), tmp_path / "b.gguf")
+    again, tok2, info = gguf_load.load(out)
+    ids = torch.tensor([tok.encode("Ayşe topu verdi")])
+    assert info.n_params == small.config.n_params() and tok2.encode("Kedi") == tok.encode("Kedi")
+    assert torch.allclose(again(ids), model(ids), atol=0.03)
+    assert np.array_equal(again.tokens.weight.detach().numpy(), gguf_load.load(source)[0].tokens.weight.detach().numpy())
+
+
+def test_eight_bits_come_back_close():
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("torch")
+    from llmcompoz.core import gguf
+    from llmcompoz.core.gguf_load import unpack
+
+    a = np.random.default_rng(0).normal(size=(4, 64)).astype(np.float32)
+    a[0, :32] = 0
+    kind = next(k for k, v in gguf.TYPES.items() if v[0] == "Q8_0")
+    b = unpack(kind, np.frombuffer(gguf.pack_q8(a), np.uint8)).reshape(a.shape)
+    assert abs(a - b).max() < 0.02 and not b[0, :32].any()
+
+
 def test_settings_survive_damage(home):
     from llmcompoz.core.paths import Settings
 
@@ -143,9 +223,9 @@ def test_settings_survive_damage(home):
     s["theme"] = "darkroom"
     assert Settings()["theme"] == "darkroom"
     s.path.write_text("{broken", encoding="utf-8")
-    assert Settings()["theme"] == "galley" and s.path.with_suffix(".broken.json").exists()
+    assert Settings()["theme"] == "night" and s.path.with_suffix(".broken.json").exists()
     s.path.write_text('{"theme": 5, "server_port": 99}', encoding="utf-8")
-    assert (Settings()["theme"], Settings()["server_port"]) == ("galley", 99)
+    assert (Settings()["theme"], Settings()["server_port"]) == ("night", 99)
 
 
 def test_only_project_folders_are_deleted(small, tmp_path):

@@ -9,7 +9,7 @@ from pathlib import Path
 
 DEFAULTS = {
     "language": "",            # "" follows the system
-    "theme": "galley",
+    "theme": "night",
     "font_scale": 1.0,
     "models_dir": "",
     "extra_model_dirs": [],
@@ -33,6 +33,11 @@ def data_dir() -> Path:
     override = os.environ.get("LLMCOMPOZ_HOME")
     if override:
         return Path(override).expanduser()
+    if getattr(sys, "frozen", False):                     # carried on a stick: a folder of this name beside the application
+        app = Path(os.environ.get("APPIMAGE") or sys.executable)
+        app = next((p for p in app.parents if p.suffix == ".app"), app)
+        if (app.parent / "llmcompoz-data").is_dir():
+            return app.parent / "llmcompoz-data"
     if os.name == "nt":
         base = os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
     elif sys.platform == "darwin":

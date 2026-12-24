@@ -56,6 +56,7 @@ class Hub(http.server.BaseHTTPRequestHandler):
     blob = b""
     break_after = 0                                       # hang up once after this many bytes
     lie = False                                           # announce another checksum
+    eyes = False                                          # the repository has an mmproj file
 
     def log_message(self, *a):
         pass
@@ -66,7 +67,8 @@ class Hub(http.server.BaseHTTPRequestHandler):
             return self.reply(json.dumps([{"id": "me/tiny-GGUF", "downloads": 5, "likes": 1, "gguf": {"total": 9000, "architecture": "llama"}}]).encode())
         if "/tree/main" in self.path:
             sha = "0" * 64 if cls.lie else hashlib.sha256(cls.blob).hexdigest()
-            return self.reply(json.dumps([{"type": "file", "path": "tiny-Q8_0.gguf", "size": len(cls.blob), "lfs": {"oid": sha}},
+            eyes = [{"type": "file", "path": "mmproj-F16.gguf", "size": len(cls.blob), "lfs": {"oid": sha}}] if cls.eyes else []
+            return self.reply(json.dumps([*eyes, {"type": "file", "path": "tiny-Q8_0.gguf", "size": len(cls.blob), "lfs": {"oid": sha}},
                                           {"type": "file", "path": "README.md", "size": 3}]).encode())
         if "/resolve/main/" in self.path:
             m = re.match(r"bytes=(\d+)-(\d*)", self.headers.get("Range", ""))
@@ -129,6 +131,8 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_response(401); self.end_headers(); return
         self.send_response(200); self.end_headers()
         said = body["messages"][-1]["content"] if "messages" in body else body["prompt"]
+        if isinstance(said, list):
+            said = "sees" + str(sum(x["type"] == "image_url" for x in said)) if "--mmproj" in sys.argv else "blind"
         if not body.get("stream"):
             self.wfile.write(json.dumps({{"model": name, "choices": [{{"index": 0, "message": {{"role": "assistant", "content": said.upper()}}}}], "usage": {{"completion_tokens": 2}}}}).encode()); return
         rows = [{{"choices": [{{"delta": {{"reasoning_content": "hm"}}}}]}}] + [{{"choices": [{{"delta": {{"content": w + " "}}}}]}} for w in said.upper().split()]

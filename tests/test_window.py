@@ -41,7 +41,7 @@ def pump(qt, seconds):
         time.sleep(0.005)
 
 
-@pytest.mark.parametrize("language,look,size", [("tr", "galley", 1.0), ("en", "darkroom", 1.3), ("tr", "contrast", 0.9), ("en", "blueprint", 1.0)])
+@pytest.mark.parametrize("language,look,size", [("tr", "night", 1.0), ("en", "day", 1.3), ("tr", "contrast", 0.9), ("en", "aurora", 1.0), ("tr", "plum", 1.15), ("en", "peach", 1.0), ("tr", "mint", 1.0), ("en", "graphite", 1.0)])
 def test_every_page_opens_and_explains_itself(window, fake_hub, language, look, size):
     from llmcompoz.gui.app import PAGES
 
@@ -55,6 +55,8 @@ def test_every_page_opens_and_explains_itself(window, fake_hub, language, look, 
         window.pages[key].code()
         window.notes.tab.button_for("words").click()
         assert not window.grab().isNull()
+        if size == 1.0 and key != "academy":              # beside the menu and the notes of a window as it first opens
+            assert window.pages[key].minimumSizeHint().width() <= 1440 - 206 - 300, key
 
 
 def test_every_lesson_opens(window):
@@ -149,6 +151,42 @@ def test_download_load_chat_and_serve(window, small, fake_hub, fake_engine, tmp_
     assert window.state.server.running
     page.toggle()
     assert not window.state.server.running
+
+
+def test_teaching_from_the_page(window, small):
+    from llmcompoz.core.qa import to_text
+
+    window.show_page("tune")
+    page = window.pages["tune"]
+    page.words.setPlainText(to_text([("kim", "Ali"), ("ne", "top"), ("kedi", "süt"), ("nasıl", "iyi")] * 2, "tr"))
+    page.asked = ["kim"]
+    page.steps.set(20)
+    page.start.click()
+    window.wait(lambda: not window.state.tuning.running)
+    assert page.problem.text() == "" and window.state.tuning.after["kim"] is not None
+    made = page._made()
+    assert made.kind == "own" and made.project["chat"] and page.done_row.isVisibleTo(page)
+    window._chat(made)
+    window.wait(lambda: window.state.runtime.loaded)
+
+
+def test_a_picture_goes_with_the_question(window, fake_hub, fake_engine, small, tmp_path):
+    from PySide6.QtGui import QImage
+
+    from llmcompoz.core import gguf, hub, library
+
+    fake_hub.blob, fake_hub.eyes = gguf.export(small, tmp_path / "x.gguf").read_bytes(), True
+    hub.download(hub.files("me/tiny-GGUF")[0].with_vision())
+    window._chat(library.find("tiny-q8-0"))
+    chat = window.pages["chat"]
+    window.wait(lambda: window.state.runtime.loaded)
+    image = QImage(3000, 1000, QImage.Format.Format_ARGB32)
+    image.fill(0)
+    chat.add_picture(image)
+    assert len(chat.pictures) == 1
+    chat.send()
+    window.wait(lambda: chat.job is None and len(chat.chat["messages"]) == 2)
+    assert chat.chat["messages"][-1]["content"] == "SEES1" and not chat.pictures
 
 
 def test_the_window_opens_without_pytorch(window, monkeypatch):

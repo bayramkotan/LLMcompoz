@@ -24,6 +24,14 @@ class Item:
     origin: str = ""                  # another program's folder, when it is there
 
     @property
+    def vision(self) -> Path | None:
+        """The file beside it that lets it see pictures (mmproj)."""
+        if self.kind != "gguf":
+            return None
+        beside = sorted(p for p in self.path.parent.glob("*.gguf") if p.name.lower().startswith("mmproj"))
+        return beside[0] if beside else None
+
+    @property
     def params(self) -> int | None:
         return self.project["params"] if self.project else self.info.n_params if self.info else None
 
@@ -121,6 +129,10 @@ def delete(item: Item) -> None:
     parts = path.parent.glob(path.name.replace("-00001-of-", "-*-of-")) if "-00001-of-" in path.name else [path]
     for p in list(parts):
         p.unlink()
+    left = [p for p in path.parent.glob("*.gguf") if not p.name.lower().startswith("mmproj")]
+    if not left:                                          # nothing is left here that could use it
+        for p in path.parent.glob("mmproj*.gguf"):
+            p.unlink()
     for folder in path.parents:
         if folder == root or any(folder.iterdir()):
             break

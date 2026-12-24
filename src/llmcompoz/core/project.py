@@ -43,6 +43,7 @@ class Project:
     samples: list = field(default_factory=list) # [step, text]
     seconds: float = 0.0
     created: float = 0.0
+    chat: dict | None = None                    # the words around a question, once it was taught to answer (tune.py)
 
     @property
     def trained(self) -> bool:
@@ -53,7 +54,7 @@ class Project:
         self.model = self.optimizer = None
         self.step, self.seconds = 0, 0.0
         self.losses, self.evals, self.samples = [], [], []
-        self.folder = None
+        self.folder = self.chat = None
 
     def save(self) -> Path:
         import torch
@@ -81,7 +82,7 @@ class Project:
             "format": 1, "name": self.name, "created": self.created, "text_name": self.text_name,
             "step": self.step, "seconds": round(self.seconds, 1), "config": self.config.to_dict(),
             "train": self.train.to_dict(), "losses": _thin(self.losses), "evals": self.evals,
-            "samples": self.samples}, ensure_ascii=False, indent=1))
+            "samples": self.samples, "chat": self.chat}, ensure_ascii=False, indent=1))
         return self.folder
 
     @classmethod
@@ -95,7 +96,7 @@ class Project:
         p = cls(name=raw["name"], folder=folder, text_name=raw.get("text_name", ""), step=raw["step"],
                 seconds=raw.get("seconds", 0), created=raw.get("created", 0),
                 config=ModelConfig.from_dict(raw["config"]), train=TrainConfig.from_dict(raw["train"]),
-                losses=raw.get("losses", []), evals=raw.get("evals", []), samples=raw.get("samples", []))
+                losses=raw.get("losses", []), evals=raw.get("evals", []), samples=raw.get("samples", []), chat=raw.get("chat"))
         corpus = folder / "corpus.txt"
         p.text = corpus.read_text(encoding="utf-8") if corpus.exists() else ""
         p.tokenizer = Tokenizer.load(folder / "tokenizer.json")
@@ -133,7 +134,7 @@ def list_projects() -> list[dict]:
             raw = json.loads(path.read_text(encoding="utf-8"))
             cfg = ModelConfig.from_dict(raw["config"])
             out.append({"name": raw["name"], "folder": path.parent, "step": raw["step"], "params": cfg.n_params(),
-                        "config": cfg, "created": raw.get("created", 0), "text_name": raw.get("text_name", ""),
+                        "config": cfg, "created": raw.get("created", 0), "text_name": raw.get("text_name", ""), "chat": raw.get("chat"),
                         "loss": (raw.get("evals") or [[0, None, None]])[-1][1:]})
         except (OSError, ValueError, KeyError, TypeError):
             continue

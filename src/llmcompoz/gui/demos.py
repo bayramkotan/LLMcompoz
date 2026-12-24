@@ -381,5 +381,54 @@ class Quant(QWidget):
                             f"Grey dots are the real weights, squares what is stored. Average error {error * 100:.1f}%. A model of 4 billion parameters takes {human_bytes(size)}."))
 
 
-DEMOS = {"next": Next, "tokens": Pieces, "rope": Rope, "attention": AttentionStep, "kv": KV, "gates": Gates, "loss": LossDemo, "descent": Descent,
+class LoraPicture(Canvas):
+    def __init__(self):
+        super().__init__(190)
+        self.rank = 4
+
+    def draw(self, g, w, h) -> None:
+        side, thin = h - 40, max(3.0, (h - 40) * self.rank / 64)
+        x = 4.0
+        g.setPen(Qt.PenStyle.NoPen)
+
+        def sheet(x, y, wide, tall, color, name):
+            g.setBrush(theme.color(color, 0.9))
+            g.setPen(Qt.PenStyle.NoPen)
+            g.drawRoundedRect(QRectF(x, y, wide, tall), 5, 5)
+            self.write(g, QRectF(x - 40, h - 30, wide + 80, 20), name, None, theme.font(9.5), CENTER)
+
+        def sign(x, s):
+            self.write(g, QRectF(x, 0, 34, side), s, theme.p.soft, theme.font(15, True), CENTER)
+
+        sheet(x, 4, side, side, theme.p.rule, L("W, donmuş", "W, frozen"))
+        x += side
+        sign(x, "+")
+        x += 34
+        sheet(x, 4, thin, side, theme.p.magenta, "B")
+        x += thin
+        sign(x, "·")
+        x += 34
+        sheet(x, 4, side, thin, theme.p.cyan, "A")
+
+
+class Lora(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.picture = LoraPicture()
+        self.rank = Dial(L("Derece (r)", "Rank (r)"), [1, 2, 4, 8, 16, 32, 64], 4)
+        self.rank.changed.connect(self._show)
+        self.said = text("", "soft")
+        self.setLayout(column(self.picture, self.rank, self.said, spacing=10))
+        self._show(4)
+
+    def _show(self, r: int) -> None:
+        self.picture.rank = r
+        self.picture.update()
+        d = 1024
+        share = 2 * r / d
+        self.said.setText(L(f"1024 × 1024'lük bir tabloda 1 048 576 sayı var. Derece {r} ile yalnızca {2 * r * d:,} sayı öğrenir: %{share * 100:.1f}.",
+                            f"A table of 1024 × 1024 holds 1,048,576 numbers. With rank {r} only {2 * r * d:,} learn: {share * 100:.1f}%."))
+
+
+DEMOS = {"lora": Lora, "next": Next, "tokens": Pieces, "rope": Rope, "attention": AttentionStep, "kv": KV, "gates": Gates, "loss": LossDemo, "descent": Descent,
          "sampling": SamplingDemo, "quant": Quant}

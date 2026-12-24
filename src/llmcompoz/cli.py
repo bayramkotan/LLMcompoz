@@ -384,6 +384,47 @@ def cmd_export(a) -> int:
     return 0
 
 
+def cmd_tune(a) -> int:
+    if not need_torch():
+        return 1
+    from .core import gguf_load, library, qa, tune
+    from .core.paths import language
+    from .core.project import Project, slug
+
+    item = library.find(a.model)
+    if item is None or item.error:
+        return fail(L(f"{a.model} bulunamadı.", f"There is no model called {a.model}."))
+    pairs = qa.parse(Path(a.data).read_text(encoding="utf-8-sig")) if a.data else qa.ready(language())
+    own = item.kind == "own"
+    if own:
+        source = Project.load(item.path)
+        p = tune.tuned_project(source, source.chat or tune.WORDS[language()])
+        model, tok, form, rank = p.model, p.tokenizer, tune.PlainFormat(p.chat), a.rank or 0
+    else:
+        model, tok, f = gguf_load.load(item.path)
+        form, rank = tune.FileFormat(f.meta), a.rank or 8
+    t = tune.Tuner(model, tok, pairs, form, a.steps or (400 if own else 60), a.batch or (16 if own else 4), a.lr or (1e-3 if own else 5e-4), rank)
+    print(L(f"{len(pairs)} çift, öğrenen sayı {human_count(t.learning)}", f"{len(pairs)} pairs, {human_count(t.learning)} numbers learning"))
+    try:
+        t.run(None, lambda step, train, val: print(f"{step:>6}  {L('öğretilen', 'taught')} {train:.3f}" + (f"  {L('gösterilmeyen', 'not shown')} {val:.3f}" if val is not None else ""), flush=True))
+    except KeyboardInterrupt:
+        model.to("cpu").eval()
+    changed = tune.merge_lora(model) if rank else []
+    for q, _ in pairs[:3]:
+        print(f"\n> {q}\n  {tune.answer(model, tok, form, q)}")
+    if own:
+        if a.name:
+            p.name = a.name
+        p.step, p.optimizer = p.step + t.step, None
+        out = p.save()
+    else:
+        from .core.paths import models_dir
+
+        out = tune.write_tuned(item.path, model, changed, models_dir() / "compoz" / f"{slug(a.name) if a.name else item.path.stem + '-tuned'}.gguf")
+    print(L(f"\nKaydedildi: {out}", f"\nSaved: {out}"))
+    return 0
+
+
 def cmd_learn(a) -> int:
     from .learn.lessons import LESSONS
 
@@ -468,6 +509,14 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--lan", action="store_true", help=L("ağdaki diğer bilgisayarlara da aç", "open it to the other computers on the network"))
     c.add_argument("--key")
     c.add_argument("--cors", action="store_true", help=L("web sayfalarının da kullanmasına izin ver", "let web pages use it too"))
+    c = add("tune", cmd_tune, "bir modele soru cevaplamayı öğret (ince ayar)", "teach a model to answer (fine-tuning)")
+    c.add_argument("model")
+    c.add_argument("data", nargs="?", help=L("soru-cevap dosyası; yoksa hazır set", "file of questions and answers; the ready set without it"))
+    c.add_argument("--steps", type=int)
+    c.add_argument("--batch", type=int)
+    c.add_argument("--lr", type=float)
+    c.add_argument("--rank", type=int, help=L("LoRA derecesi", "LoRA rank"))
+    c.add_argument("--name")
     c = add("export", cmd_export, "eğittiğin modeli GGUF dosyası yap", "write a model you trained as a GGUF file")
     c.add_argument("model")
     c.add_argument("-o", "--output")

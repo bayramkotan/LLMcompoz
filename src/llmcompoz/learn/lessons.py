@@ -309,19 +309,56 @@ LESSONS = [
     Lesson("instruct", ("Tahminciden yardımcıya", "From predictor to assistant"),
            ("Ham bir model soruya cevap vermez, metni sürdürür: \"Türkiye'nin başkenti neresidir?\" yazarsan ardından "
             "başka sınav soruları dizebilir. Sohbet modelleri, milyonlarca soru-cevap örneği ve insan tercihiyle "
-            "ikinci bir eğitimden geçer. Bu programda eğittiğin modeller hamdır.",
+            "ikinci bir eğitimden geçer. Bu programda eğittiğin modeller hamdır; İnce ayar sayfasında onlara soru cevaplamayı sen öğretirsin.",
             "A raw model does not answer, it goes on: after \"What is the capital of France?\" it may write more quiz "
             "questions. Chat models go through a second training with many question-and-answer examples and human "
-            "preferences. The models you train here are raw ones."),
+            "preferences. The models you train here are raw ones; on the Fine-tune page you teach them to answer."),
            ("Sohbet, özel token'larla ayrılmış tek bir metindir; hangi işaretlerin kullanılacağını modelin şablonu "
             "söyler ve GGUF dosyasında taşınır. Talimat ince ayarından sonra RLHF ya da DPO gibi bir tercih eğitimi "
             "gelir. Akıl yürüten modeller cevaptan önce kendilerine notlar yazmayı da öğrenir.",
             "A conversation is one text divided by special tokens; the model's template says which marks, and travels in "
             "the GGUF file. After instruction tuning comes preference training such as RLHF or DPO. Reasoning models "
             "also learn to write notes to themselves before the answer."),
-           None, "core.runtime:Runtime.chat", "",
+           None, "core.tune:Tuner._table", "",
            [("Ouyang et al., Training language models to follow instructions (2022)", ARXIV + "2203.02155"),
             ("Rafailov et al., Direct Preference Optimization (2023)", ARXIV + "2305.18290")]),
+    Lesson("lora", ("LoRA: az sayıyla çok şey", "LoRA: much with few numbers"),
+           ("Hazır bir modelin yüz milyonlarca sayısını yeniden eğitmek pahalıdır. LoRA hiçbirine dokunmaz; her büyük "
+            "tablonun yanına iki ince tablo koyar ve yalnızca onları eğitir. Sayıların yüzde birinden azı öğrenir, ama "
+            "model yeni bir üslup ya da yeni bir görev kazanır. Sonunda ince tablolar çarpılıp büyüğe eklenir.",
+            "Training the hundreds of millions of numbers of a finished model again is costly. LoRA touches none of them; it "
+            "lays two narrow tables beside each large one and trains only those. Less than a hundredth of the numbers learn, "
+            "yet the model gains a new manner or a new task. In the end the narrow tables are multiplied and added to the large one."),
+           ("İnce ayarın gerektirdiği değişimin derecesi (rank) düşüktür: d×d'lik bir düzeltme, d×r ve r×d iki matrisin çarpımı "
+            "olarak yazılabilir. B sıfırdan başlar, yani ilk adımda model hiç değişmemiştir. α/r ölçeği, dereceyi "
+            "değiştirince öğrenme hızını yeniden ayarlama gereğini azaltır. QLoRA donmuş ağırlıkları 4 bitte tutar.",
+            "The change that fine-tuning needs has a low rank: a correction of d×d can be written as the product of d×r and r×d. "
+            "B starts from zero, so at the first step the model has not changed at all. The scale α/r saves retuning the "
+            "learning rate when the rank changes. QLoRA keeps the frozen weights in 4 bits."),
+           ("W' = W + (α/r) · B·A,   B: d×r,  A: r×d", "W' = W + (α/r) · B·A,   B: d×r,  A: r×d"), "core.tune:LoRA", "lora",
+           [("Hu et al., LoRA: Low-Rank Adaptation of Large Language Models (2021)", ARXIV + "2106.09685"),
+            ("Dettmers et al., QLoRA (2023)", ARXIV + "2305.14314")],
+           (("Eğitimin ilk anında LoRA'lı model nasıl davranır?", "How does a model with LoRA behave at the very start?"),
+            (("Rastgele konuşur", "It talks at random"), ("Özgün modelin aynısıdır", "Exactly like the original"),
+             ("Yarı yarıya karışıktır", "Half and half")), 1,
+            ("B sıfır olduğu için B·A da sıfırdır; eklenen hiçbir şey yoktur.", "B is zero, so B·A is zero; nothing has been added yet."))),
+    Lesson("vision", ("Resim gören modeller", "Models that see pictures"),
+           ("Bir dil modeli yalnızca token vektörü anlar. Resim gören modelin yanında ikinci bir ağ vardır: resmi küçük "
+            "karelere böler, her kareyi bir vektöre çevirir ve bunları kelimelerin arasına koyar. Dil modeli için bir resim, "
+            "tuhaf birkaç yüz kelimeden oluşan bir cümledir.",
+            "A language model understands token vectors only. Beside one that sees stands a second network: it cuts the picture into "
+            "small squares, turns each into a vector and sets them among the words. To the language model a picture is a sentence of "
+            "a few hundred odd words."),
+           ("Görü kodlayıcı (ViT) 14×14 ya da 16×16 noktalık yamaları token gibi işler; küçük bir izdüşüm ağı çıktısını dil "
+            "modelinin genişliğine taşır. GGUF dünyasında bu iki parça ayrı bir mmproj dosyasında gelir. Eğitimde çoğu zaman "
+            "önce yalnızca izdüşüm öğrenir, sonra bütünü birlikte ince ayarlanır.",
+            "The vision encoder (ViT) handles patches of 14×14 or 16×16 points like tokens, and a small projection carries its output to "
+            "the width of the language model. In the GGUF world these two come in a separate mmproj file. In training, often the "
+            "projection learns first and then the whole is tuned together."),
+           ("[resim] → N yama → ViT → izdüşüm → N token vektörü", "[picture] → N patches → ViT → projection → N token vectors"),
+           "core.runtime:Runtime.chat", "",
+           [("Dosovitskiy et al., An Image is Worth 16x16 Words (2020)", ARXIV + "2010.11929"),
+            ("Liu et al., Visual Instruction Tuning (LLaVA, 2023)", ARXIV + "2304.08485")]),
     Lesson("lens", ("Katmanların içini okumak", "Reading between the layers"),
            ("Bir modelin tahmini tek anda doğmaz. Her katmandan sonra durup \"şimdi yazsaydın ne yazardın?\" diye "
             "sorabiliriz. İlk katmanlarda cevap rastgeledir, ortalarda konuya yaklaşır, sonda netleşir. Röntgen "

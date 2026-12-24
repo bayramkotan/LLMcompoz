@@ -1,7 +1,7 @@
 """The stage strip: the model being made, as five small live pictures from text to written line."""
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QRect, QRectF, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPen, QPolygonF
 
 from ..core.paths import L, human_bytes, human_count
@@ -53,7 +53,7 @@ class Strip(Canvas):
         for i, (stage, cell) in enumerate(self._cells().items()):
             here = stage == self.current
             if here or stage == self.over:
-                g.fillRect(cell.adjusted(0, 0, 0, -1), QColor(theme.p.sheet) if here else theme.color(theme.p.sheet, 0.5))
+                g.fillRect(cell.adjusted(0, 0, 0, -1), QColor(theme.p.sheet) if here else theme.color(theme.p.sheet, 0.55))
             if here:
                 g.fillRect(QRectF(cell.x(), 0, cell.width(), 3), QColor(theme.p.cyan))
             if i:
@@ -100,11 +100,11 @@ class Strip(Canvas):
             wide = fm.horizontalAdvance(piece) + 7
             if x + wide > r.right():
                 break
-            face = theme.mix(theme.p.sheet, theme.p.cyan, min(1.0, (len(piece) - 1) / 9) * 0.85)
+            face = theme.tint(self.pieces.index(piece))
             box = QRectF(x + 0.5, r.center().y() - 9.5, wide, 19)
-            g.setPen(QPen(QColor(theme.p.rule), 1))
+            g.setPen(Qt.PenStyle.NoPen)
             g.setBrush(face)
-            g.drawRect(box)
+            g.drawRoundedRect(box, 4, 4)
             self.write(g, box, piece, theme.on(face), theme.mono(8), Qt.AlignmentFlag.AlignCenter)
             x += wide + 2
 
@@ -118,7 +118,7 @@ class Strip(Canvas):
             parts = p.config.parts()
             share = parts["attention"] / max(1, parts["attention"] + parts["mlp"])
             g.fillRect(QRectF(x, y, wide, tall * share), QColor(theme.p.cyan))
-            g.fillRect(QRectF(x, y + tall * share + 1, wide, tall * (1 - share) - 1), QColor(theme.p.ink))
+            g.fillRect(QRectF(x, y + tall * share + 1, wide, tall * (1 - share) - 1), QColor(theme.p.violet))
 
     def _training(self, g, r, p) -> None:
         if len(p.losses) < 2:
@@ -157,51 +157,66 @@ class Pipeline(Canvas):
     """The same road, large, for the first page: a sentence becomes tokens, numbers, attention and the next word."""
 
     def __init__(self):
-        super().__init__(236)
-        self.setMaximumHeight(theme.px(236))
+        super().__init__(262)
+        self.setMaximumHeight(theme.px(262))
 
     def draw(self, g: QPainter, w: int, h: int) -> None:
+        from PySide6.QtGui import QLinearGradient, QPainterPath
+
+        n = theme.THEMES["night"]                         # this picture is always on a deep ground
+        frame = QPainterPath()
+        frame.addRoundedRect(QRectF(0, 0, w, h), 14, 14)
+        ground = QLinearGradient(0, 0, w, h)
+        ground.setColorAt(0, QColor(theme.p.side))
+        ground.setColorAt(1, theme.mix(theme.p.side, theme.p.accent, 0.62))
+        g.fillPath(frame, ground)
+        pad = theme.px(26)
         pieces = L("Bir|␣gün|␣Elif|␣bahçe|de|␣bir", "One|␣day|,|␣Lily|␣found|␣a").split("|")
         ends = L([("␣top", .46), ("␣kedi", .27), ("␣anahtar", .14), ("␣kuş", .08)],
                  [("␣ball", .46), ("␣cat", .27), ("␣key", .14), ("␣bird", .08)])
-        f = theme.mono(16)
+        hues = [n.cyan, n.magenta, n.yellow, n.green, n.violet]
+        f = theme.mono(16, True)
         fm = QFontMetricsF(f)
-        right = theme.px(210)
-        natural = sum(fm.horizontalAdvance(x) + theme.px(22) for x in pieces) + theme.px(5) * (len(pieces) - 1)
-        squeeze = min(1.0, max(0.55, (w - right - theme.px(50)) / natural))
-        y, tall, x = h - theme.px(56), theme.px(46), 1.0
+        right = theme.px(225)
+        natural = sum(fm.horizontalAdvance(x) + theme.px(22) for x in pieces) + theme.px(6) * (len(pieces) - 1)
+        squeeze = min(1.0, max(0.55, (w - 2 * pad - right - theme.px(40)) / natural))
+        y, tall, x = h - pad - theme.px(46), theme.px(46), float(pad)
         centres = []
-        for piece in pieces:
+        for i, piece in enumerate(pieces):
             wide = (fm.horizontalAdvance(piece) + theme.px(22)) * squeeze
             box = QRectF(x, y, wide, tall)
-            g.setPen(QPen(QColor(theme.p.rule), 1))
-            face = theme.mix(theme.p.sheet, theme.p.cyan, min(1.0, (len(piece) - 1) / 9) * 0.6)
+            g.setPen(Qt.PenStyle.NoPen)
+            face = QColor(hues[i % 5])
             g.setBrush(face)
-            g.drawRoundedRect(box, 2, 2)
-            g.fillRect(QRectF(box.center().x() - 5, box.bottom() - 5, 10, 1.5), theme.mix(theme.p.sheet, theme.p.ink, 0.4))
-            self.write(g, box.adjusted(0, -3, 0, -3), piece, theme.on(face), f, Qt.AlignmentFlag.AlignCenter)
+            g.drawRoundedRect(box, 7, 7)
+            self.write(g, box, piece, "#0B1022", f, Qt.AlignmentFlag.AlignCenter)
             centres.append(box.center().x())
-            x += wide + theme.px(5)
+            x += wide + theme.px(6)
         # who the last token looks at: the thicker the line, the more
-        from PySide6.QtGui import QPainterPath
-
         looks = [.08, .06, .5, .3, .1, .22]
         g.setBrush(Qt.BrushStyle.NoBrush)
         end = centres[-1]
-        for cx, share in zip(centres, looks):
+        for i, (cx, share) in enumerate(zip(centres, looks)):
             if cx == end:
                 continue
-            rise = theme.px(44) + (end - cx) / max(1.0, end - centres[0]) * (y - theme.px(56)) * 1.28
-            path = QPainterPath(QPointF(end, y - 3))
-            path.cubicTo(QPointF(end, y - rise), QPointF(cx, y - rise), QPointF(cx, y - 3))
-            g.setPen(QPen(theme.color(theme.p.magenta if share < 0.28 else theme.p.cyan, 0.35 + share), 1.5 + share * 13))
+            rise = theme.px(40) + (end - cx) / max(1.0, end - centres[0]) * (y - theme.px(56)) * 1.2
+            path = QPainterPath(QPointF(end, y - 4))
+            path.cubicTo(QPointF(end, y - rise), QPointF(cx, y - rise), QPointF(cx, y - 4))
+            line = QLinearGradient(cx, 0, end, 0)
+            line.setColorAt(0, theme.color(hues[i % 5], 0.45 + share))
+            line.setColorAt(1, theme.color(n.cyan, 0.45 + share))
+            g.setPen(QPen(line, 1.5 + share * 13, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             g.drawPath(path)
         # and what may come next
-        bx, step = x + theme.px(30), theme.px(38)
-        top = y + tall - step * len(ends)
+        bx, step = w - pad - right + theme.px(10), theme.px(40)
+        top = y + tall - step * len(ends) + 6
         for i, (word, share) in enumerate(ends):
             yy = top + i * step
-            g.fillRect(QRectF(bx, yy + step - 8, theme.px(165) * share / 0.46, 5), QColor(theme.p.cyan if i else theme.p.ink))
-            self.write(g, QRect(int(bx), int(yy), theme.px(120), step - 8), word, None, theme.mono(12.5, not i))
-            self.write(g, QRect(int(bx) + theme.px(115), int(yy), theme.px(50), step - 8), f"{share:.0%}", theme.p.soft, theme.mono(9),
+            g.setPen(Qt.PenStyle.NoPen)
+            g.setBrush(QColor(255, 255, 255, 34))
+            g.drawRoundedRect(QRectF(bx, yy + step - 13, right - theme.px(10), 6), 3, 3)
+            g.setBrush(QColor(hues[(i + 1) % 5]))
+            g.drawRoundedRect(QRectF(bx, yy + step - 13, (right - theme.px(10)) * share / 0.5, 6), 3, 3)
+            self.write(g, QRectF(bx, yy, theme.px(140), step - 14), word, "#FFFFFF", theme.mono(12, not i))
+            self.write(g, QRectF(bx, yy, right - theme.px(10), step - 14), f"{share:.0%}", "#C9D2F2", theme.mono(9.5),
                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)

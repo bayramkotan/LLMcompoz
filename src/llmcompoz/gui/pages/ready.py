@@ -15,7 +15,7 @@ from ...core.project import Project
 from .. import theme
 from ..dialogs import ask_text, confirm, tell
 from ..state import Download
-from ..widgets import Choice, Code, Figure, Progress, button, clear, column, copy, hold, row, say, text
+from ..widgets import Choice, Code, Figure, Progress, button, card, clear, column, copy, hold, row, say, text
 from .base import Page
 
 
@@ -25,7 +25,7 @@ def fits(size: int, kv: int | None = None) -> tuple[str, str]:
 
 
 def fit_color(v: str) -> str:
-    return {"yes": theme.p.cyan, "tight": theme.p.yellow, "no": theme.p.magenta}.get(v, theme.p.soft)
+    return {"yes": theme.p.green, "tight": theme.p.yellow, "no": theme.p.magenta}.get(v, theme.p.soft)
 
 
 def table(headers: list[str], stretch: int = 0) -> QTableWidget:
@@ -79,11 +79,13 @@ class LibraryPage(Page):
         self.facts.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
         self.facts.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         self.actions = column(spacing=7)
-        self.side = hold(column(self.title, self.sub, self.facts, self.actions, spacing=9))
-        self.side.setFixedWidth(theme.px(290))
+        self.side = card(self.title, self.sub, self.facts, self.actions, spacing=9)
+        self.side.setFixedWidth(theme.px(310))
         self.side.layout().setStretch(2, 1)
         self.total = text("", "small")
-        body = row(hold(column(self.table, self.total, spacing=6)), self.side, spacing=20)
+        rows = card(self.table, self.total, spacing=6, pad=12)
+        rows.layout().setStretch(0, 1)
+        body = row(rows, self.side, spacing=14)
         body.setStretch(0, 1)
         self.frame(L("Kitaplık", "Library"),
                    L("Bu bilgisayardaki bütün modeller: kendi yaptıkların, indirdiklerin ve LM Studio ile Jan klasörlerindekiler.",
@@ -115,7 +117,7 @@ class LibraryPage(Page):
         for r, i in enumerate(rows):
             if i.kind == "own":
                 fill(self.table, r, [i.name, human_count(i.params), L("senin", "yours"), human_bytes(i.size) if i.size else "", L("rahat", "with ease")],
-                     i, {4: theme.p.cyan, 2: theme.p.magenta})
+                     i, {4: theme.p.green, 2: theme.p.violet})
             elif i.info is None:
                 fill(self.table, r, [i.name, "", "?", human_bytes(i.size), L("okunamıyor", "unreadable")], i, {4: theme.p.magenta})
             else:
@@ -333,17 +335,23 @@ class DiscoverPage(Page):
         self.files.itemSelectionChanged.connect(self._picked)
         self.files.cellDoubleClicked.connect(lambda *_a: self.fetch())
         self.advice = text("", "soft")
+        self.eyes = QCheckBox("")
+        self.eyes.setChecked(True)
+        self.eyes.toggled.connect(lambda _v: self._picked())
         self.inside = button(L("İndirmeden içine bak", "Look inside without downloading"), self.peek)
         self.get = button(L("İndir", "Download"), self.fetch, "primary")
         self.web = button(L("Hugging Face sayfası", "Its page on Hugging Face"), self._web, "link")
         self.queue = column(spacing=8)
-        self.queue_box = hold(column(text(L("İndirmeler", "Downloads"), "head"), self.queue, spacing=8))
-        right = column(row(column(self.title, self.sub, spacing=2), None, self.web), self.files, self.advice,
-                       row(None, self.inside, self.get), self.queue_box, spacing=10)
+        self.queue_box = card(text(L("İndirmeler", "Downloads"), "head"), self.queue, spacing=8)
+        right = column(row(column(self.title, self.sub, spacing=2), None, self.web), self.files, self.advice, self.eyes,
+                       row(None, self.inside, self.get), spacing=10, margins=(16, 14, 16, 14))
         right.setStretch(1, 1)
-        left = hold(column(self.said, self.list, spacing=6))
-        left.setFixedWidth(theme.px(330))
-        body = row(left, hold(right), spacing=20)
+        left = card(self.said, self.list, spacing=6, pad=10)
+        left.layout().setStretch(1, 1)
+        left.setFixedWidth(theme.px(320))
+        side = column(hold(right, "sheet"), self.queue_box, spacing=12)
+        side.setStretch(0, 1)
+        body = row(left, hold(side), spacing=14)
         body.setStretch(1, 1)
         find = button(L("Ara", "Search"), self.search)
         top = row(self.words, self.sort, find, spacing=8)
@@ -439,15 +447,23 @@ class DiscoverPage(Page):
         rows = self.files.selectionModel().selectedRows()
         return self.files.item(rows[0].row(), 0).data(Qt.ItemDataRole.UserRole) if rows else None
 
+    def _wanted(self) -> hub.HubFile | None:
+        f = self.current()
+        return f.with_vision() if f and f.vision and self.eyes.isChecked() else f
+
     def _picked(self) -> None:
         f = self.current()
-        self.get.setEnabled(f is not None and not f.local.exists())
+        self.get.setEnabled(f is not None and not self._wanted().here)
         self.inside.setEnabled(f is not None)
-        self.get.setText(L(f"İndir, {human_bytes(f.size)}", f"Download, {human_bytes(f.size)}") if f else L("İndir", "Download"))
+        self.eyes.setVisible(bool(f and f.vision))
+        if f and f.vision:
+            self.eyes.setText(L(f"Resim görebilir. Gözlerini de indir ({human_bytes(f.vision['size'])})", f"Can see pictures. Fetch its eyes too ({human_bytes(f.vision['size'])})"))
+        wanted = self._wanted()
+        self.get.setText(L(f"İndir, {human_bytes(wanted.size)}", f"Download, {human_bytes(wanted.size)}") if f else L("İndir", "Download"))
 
     def fetch(self) -> None:
-        f = self.current()
-        if f and not f.local.exists():
+        f = self._wanted()
+        if f and not f.here:
             self.state.downloads.add(f)
 
     def peek(self) -> None:
@@ -541,17 +557,17 @@ class ServerPage(Page):
         left = hold(column(text(L("Cevap verecek model", "The model that answers"), "head"), self.model,
                            text(L("Bir istek başka bir modelin adını söylerse o model kendiliğinden yüklenir.", "If a request names another model, that one is loaded by itself."), "small"),
                            text(L("Kapı (port)", "Port"), "head"), self.port, text(L("Kim erişebilir", "Who can reach it"), "head"), self.lan, self.cors,
-                           text(L("API anahtarı", "API key"), "head"), row(self.keyline, self.make), self.warning, None, spacing=9))
-        left.setFixedWidth(theme.px(300))
-        right = column(self.kind, self.snippet, row(text(L("İstekler", "Requests"), "head"), None, *self.numbers, spacing=26), self.log, spacing=10)
+                           text(L("API anahtarı", "API key"), "head"), row(self.keyline, self.make), self.warning, None, spacing=9, margins=(16, 14, 16, 14)), "sheet")
+        left.setFixedWidth(theme.px(320))
+        right = column(self.kind, self.snippet, row(text(L("İstekler", "Requests"), "head"), None, *self.numbers, spacing=26), self.log, spacing=10, margins=(16, 14, 16, 14))
         right.setStretch(3, 1)
-        body = row(left, hold(right), spacing=24)
+        body = row(left, hold(right, "sheet"), spacing=14)
         body.setStretch(1, 1)
         self.frame(L("Sunucu", "Server"),
                    L("Bilgisayarını bir dil modeli sunucusuna çevir. OpenAI ile aynı dili konuşur: o servis için yazılmış programlarda yalnızca adresi değiştirmek yeter.",
                      "Turn your computer into a language model server. It speaks OpenAI's language, so programs written for that service need only a new address."),
-                   row(self.switch, self.address, self.copy, None, spacing=16), self.status, self.problem, body)
-        self.layout().setStretch(4, 1)
+                   card(row(self.switch, self.address, self.copy, None, spacing=16), self.status, self.problem, spacing=8), body)
+        self.layout().setStretch(2, 1)
         state.server_event.connect(self._event)
         state.runtime_changed.connect(self.show_state)
         state.library_changed.connect(lambda: self.isVisible() and self._models())

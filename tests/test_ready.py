@@ -67,6 +67,28 @@ def test_a_wrong_file_is_not_kept(tiny):
     assert not f.local.exists()
 
 
+def test_a_model_that_sees(tiny, fake_engine):
+    from llmcompoz.core import hub, library
+    from llmcompoz.core.config import Sampling
+    from llmcompoz.core.runtime import Runtime
+
+    tiny.eyes = True
+    f, = hub.files("me/tiny-GGUF")
+    whole = f.with_vision()
+    assert whole.size == 2 * f.size and not whole.here
+    hub.download(whole)
+    assert whole.here
+    item, = [i for i in library.scan() if i.kind == "gguf"]
+    assert item.vision.name == "mmproj-F16.gguf"
+    rt = Runtime()
+    rt.load(item)
+    said = rt.chat([{"role": "user", "content": [{"type": "image_url", "image_url": {"url": "data:,"}}, {"type": "text", "text": "?"}]}], Sampling())
+    assert "".join(p.text for p in said).strip() == "SEES1"
+    rt.unload()
+    library.delete(item)
+    assert not item.path.parent.exists()
+
+
 @pytest.fixture
 def server(tiny, fake_engine):
     from llmcompoz.core import hub

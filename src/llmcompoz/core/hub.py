@@ -9,7 +9,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .paths import L, models_dir
@@ -18,7 +18,7 @@ SITE = os.environ.get("HF_ENDPOINT", "https://huggingface.co").rstrip("/")
 
 
 class HubError(OSError):
-    pass
+    unreachable = False
 
 
 def _headers() -> dict:
@@ -63,7 +63,9 @@ def _open(url: str, headers: dict | None = None, timeout: int = 30):
                          "Hugging Face asks for a pause; try again in a few minutes.")}.get(error.code)
         raise HubError(reason or L(f"Hugging Face {error.code} hatası verdi.", f"Hugging Face answered {error.code}.")) from None
     except urllib.error.URLError as error:
-        raise HubError(L(f"Hugging Face'e ulaşılamıyor: {error.reason}", f"Hugging Face cannot be reached: {error.reason}")) from None
+        problem = HubError(L(f"Hugging Face'e ulaşılamıyor: {error.reason}", f"Hugging Face cannot be reached: {error.reason}"))
+        problem.unreachable = True
+        raise problem from None
 
 
 def _json(path: str, query: list[tuple[str, str]] | None = None):
@@ -115,6 +117,15 @@ class HubFile:
     path: str
     size: int                         # of every part together
     parts: list[dict]                 # path, size and sha256 of each
+    vision: dict | None = None        # the file that lets it see pictures, where there is one
+
+    @property
+    def here(self) -> bool:
+        return all((models_dir() / self.repo / p["path"]).exists() for p in self.parts)
+
+    def with_vision(self) -> "HubFile":
+        """The model and its eyes, as one download."""
+        return replace(self, parts=[*self.parts, self.vision], size=self.size + self.vision["size"], vision=None) if self.vision else self
 
     @property
     def quant(self) -> str:
@@ -147,17 +158,22 @@ def files(repo: str) -> list[HubFile]:
     if known and time.time() - then < 600:
         return known
     groups: dict[str, list[dict]] = {}
+    eyes: list[dict] = []
     for item in _json(f"/api/models/{repo}/tree/main", [("recursive", "true")]):
         path = item.get("path", "")
         name = path.split("/")[-1].lower()
-        if item.get("type") != "file" or not name.endswith(".gguf") or name.startswith(("mmproj", "imatrix")):
+        if item.get("type") != "file" or not name.endswith(".gguf") or name.startswith("imatrix"):
             continue
         row = {"path": path, "size": item.get("size") or 0, "sha256": (item.get("lfs") or {}).get("oid", "")}
+        if name.startswith("mmproj"):
+            eyes.append(row)
+            continue
         groups.setdefault(_PART.sub("", path), []).append(row)
+    eyes.sort(key=lambda r: ("f16" not in r["path"].lower() or "bf16" in r["path"].lower(), r["size"]))
     out = []
     for rows in groups.values():
         rows.sort(key=lambda r: r["path"])
-        out.append(HubFile(repo, rows[0]["path"], sum(r["size"] for r in rows), rows))
+        out.append(HubFile(repo, rows[0]["path"], sum(r["size"] for r in rows), rows, eyes[0] if eyes else None))
     out.sort(key=lambda f: f.size)
     _seen[repo] = (time.time(), out)
     return out
@@ -238,7 +254,7 @@ def fetch(url: str, target: Path, size: int = 0, sha256: str = "", on_progress=N
                 if done < size:
                     raise ConnectionError("the connection closed early")
         except HubError as error:
-            if "cannot be reached" not in str(error) or failures >= 5:
+            if not error.unreachable or failures >= 5:
                 raise
             failures += 1
         except (ConnectionError, TimeoutError, OSError) as error:
@@ -286,6 +302,7 @@ STARTERS = [
     ("unsloth/Qwen3-4B-GGUF", ("Türkçesi iyi; 16 GB bellek için iyi bir başlangıç", "Good at many languages; a fine start with 16 GB")),
     ("unsloth/gemma-3-4b-it-GGUF", ("Google'ın modeli; akıcı Türkçe", "Google's model; fluent in many languages")),
     ("bartowski/Llama-3.2-3B-Instruct-GGUF", ("Meta'nın küçük modeli", "Meta's small model")),
+    ("ggml-org/SmolVLM-500M-Instruct-GGUF", ("Resme bakar ve anlatır; küçük", "Looks at pictures and describes them; small")),
     ("bartowski/SmolLM2-135M-Instruct-GGUF", ("100 MB. Akıllı değil ama röntgen sayfası için ideal",
                                               "100 MB. Not clever, but ideal for the X-ray page")),
 ]

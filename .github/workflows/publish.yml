@@ -1,4 +1,5 @@
-# One tag, one release: v* -> test -> build -> try the built package -> PyPI -> GitHub Release.
+# One tag, one release: v* -> test -> build -> try the built package -> PyPI -> GitHub Release, with the
+# applications that need no Python beside it.
 # The file name (publish.yml) and the "pypi" environment are what PyPI's trusted publishing is tied to: keep them.
 name: Release
 
@@ -71,6 +72,40 @@ jobs:
           name: dist
           path: dist/
 
+  # The applications that need no Python. PyPI does not wait for them; the GitHub Release takes those that were built.
+  # Each is then used for real: it installs llama.cpp and PyTorch into itself and trains a little. That last step
+  # depends on other people's servers, so it is shown and does not stop anything.
+  app:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1
+      - run: python -m pip install . pyinstaller
+      - run: python packaging/build_app.py ${{ github.ref_name }}
+      - name: Every page opens
+        run: python tools/app_test.py window
+      - uses: actions/upload-artifact@v7
+        with:
+          name: app-${{ matrix.os }}
+          path: dist-app/*
+      - name: It installs llama.cpp and PyTorch and trains
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python tools/app_test.py install
+
   # PyPI only from bayramkotan/LLMcompoz; a mirror builds and publishes nothing there
   publish:
     needs: build
@@ -89,7 +124,7 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
 
   github-release:
-    needs: [build, publish]
+    needs: [build, publish, app]
     if: ${{ !cancelled() && needs.build.result == 'success' && (needs.publish.result == 'success' || needs.publish.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
@@ -101,5 +136,5 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: >
-          gh release create "$GITHUB_REF_NAME" artifacts/dist/* --repo "$GITHUB_REPOSITORY"
+          gh release create "$GITHUB_REF_NAME" $(find artifacts -type f ! -name release-notes.md) --repo "$GITHUB_REPOSITORY"
           --title "LLMcompoz ${GITHUB_REF_NAME#v}" --notes-file artifacts/release-notes/release-notes.md

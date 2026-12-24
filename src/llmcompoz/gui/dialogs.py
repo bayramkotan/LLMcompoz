@@ -4,15 +4,16 @@ from __future__ import annotations
 import shlex
 from pathlib import Path
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QGridLayout, QLabel, QLineEdit, QMessageBox,
-                               QPlainTextEdit, QSpinBox)
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPainterPath
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QDialog, QFileDialog, QGridLayout, QLabel, QLineEdit, QMessageBox,
+                               QPlainTextEdit, QPushButton, QSpinBox, QWidget)
 
 from .. import __version__
 from ..core import deps, engine, library, machine
 from ..core.paths import DEFAULTS, L, data_dir, human_bytes, models_dir, settings
 from . import theme
-from .widgets import Choice, Code, Dial, Job, Progress, button, column, row, rule, text
+from .widgets import Choice, Code, Dial, Job, Progress, button, column, hold, row, rule, text
 
 
 class Dialog(QDialog):
@@ -151,11 +152,74 @@ class EngineDialog(Dialog):
             self.accept()
 
 
+class Swatch(QPushButton):
+    """A theme as a very small window of itself."""
+
+    def __init__(self, key: str):
+        super().__init__()
+        self.key, self.p = key, theme.THEMES[key]
+        self.setObjectName("swatch")
+        self.setCheckable(True)
+        self.setFixedSize(theme.px(126), theme.px(84))
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAccessibleName(L(*self.p.name))
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        g, q = QPainter(self), self.p
+        g.setRenderHint(QPainter.RenderHint.Antialiasing)
+        g.setPen(Qt.PenStyle.NoPen)
+        w, h = self.width(), self.height()
+        shape = QPainterPath()
+        shape.addRoundedRect(QRectF(3, 3, w - 6, h - 6), 8, 8)
+        g.setClipPath(shape)
+        g.fillRect(self.rect(), QColor(q.room))
+        g.fillRect(QRectF(0, 0, w * 0.2, h), QColor(q.side))
+        night = theme.THEMES["night"]
+        for i, c in enumerate((night.cyan, night.magenta, night.yellow)):
+            g.fillRect(QRectF(8, 14 + i * 9, w * 0.2 - 13, 3), QColor(c))
+        g.setBrush(QColor(q.sheet))
+        g.drawRoundedRect(QRectF(w * 0.27, 10, w * 0.66, h * 0.46), 4, 4)
+        for i, c in enumerate((q.cyan, q.magenta, q.yellow, q.green, q.violet)):
+            g.setBrush(QColor(c))
+            g.drawRoundedRect(QRectF(w * 0.32 + i * w * 0.115, 16, w * 0.09, 10), 2, 2)
+        g.setBrush(QColor(q.accent))
+        g.drawRoundedRect(QRectF(w * 0.32, 33, w * 0.26, 9), 3, 3)
+        g.setPen(QColor(q.ink))
+        g.setFont(theme.font(8.5, True))
+        g.drawText(QRectF(w * 0.27, h * 0.62, w * 0.7, h * 0.3), Qt.AlignmentFlag.AlignVCenter, L(*q.name))
+        g.end()
+
+
+class ThemePicker(QWidget):
+    def __init__(self, on_look):
+        super().__init__()
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(8)
+        self.group = QButtonGroup(self)
+        now = settings()["theme"] if settings()["theme"] in theme.THEMES else "night"
+        for i, key in enumerate(theme.THEMES):
+            b = Swatch(key)
+            b.setChecked(key == now)
+            self.group.addButton(b)
+            b.clicked.connect(lambda _=False, k=key: (settings().__setitem__("theme", k), on_look()))
+            grid.addWidget(b, i // 4, i % 4)
+        self.setLayout(row(hold(grid), None))
+
+
+class ThemeDialog(Dialog):
+    def __init__(self, parent, on_look):
+        super().__init__(parent, L("Tema", "Theme"), 600)
+        self.setLayout(column(text(L("Tema", "Theme"), "title"), ThemePicker(on_look), row(None, button(L("Kapat", "Close"), self.accept, "primary")),
+                              spacing=14, margins=(24, 20, 24, 18)))
+
+
 class SettingsDialog(Dialog):
     """Everything takes effect at once; there is nothing to save."""
 
     def __init__(self, parent, state, on_look):
-        super().__init__(parent, L("Ayarlar", "Settings"), 640)
+        super().__init__(parent, L("Ayarlar", "Settings"), 720)
         s, self.state = settings(), state
         grid = QGridLayout()
         grid.setHorizontalSpacing(24)
@@ -166,8 +230,7 @@ class SettingsDialog(Dialog):
         lang = Choice([("", L("Sistem", "System")), ("tr", "Türkçe"), ("en", "English")], s["language"])
         lang.changed.connect(lambda v: (s.__setitem__("language", v), on_look()))
         self._add(L("Dil", "Language"), lang)
-        look = Choice([(k, L(*p.name)) for k, p in theme.THEMES.items()], s["theme"])
-        look.changed.connect(lambda v: (s.__setitem__("theme", v), on_look()))
+        look = ThemePicker(on_look)
         self._add(L("Görünüm", "Appearance"), look)
         size = Choice([(0.9, L("Küçük", "Small")), (1.0, L("Normal", "Normal")), (1.15, L("Büyük", "Large")), (1.3, L("Çok büyük", "Larger"))],
                       s["font_scale"])

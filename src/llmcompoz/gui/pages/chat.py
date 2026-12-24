@@ -1,22 +1,23 @@
 """Talking to a model: conversations are kept as small files in the program's own folder."""
 from __future__ import annotations
 
+import base64
 import json
 import time
 import uuid
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, Qt, QTimer, Signal
-from PySide6.QtGui import QTextCharFormat, QTextCursor, QTextDocument, QTextFormat
+from PySide6.QtCore import QBuffer, QEvent, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QImage, QPainter, QPixmap, QTextCharFormat, QTextCursor, QTextDocument, QTextFormat
 from PySide6.QtWidgets import (QComboBox, QFileDialog, QFrame, QLabel, QListWidget, QListWidgetItem, QMenu, QPlainTextEdit, QScrollArea,
                                QSizePolicy)
 
 from ...core import library
 from ...core.paths import L, data_dir, human_count, settings, write_atomic
 from ...core.config import Sampling
-from .. import theme
+from .. import icons, theme
 from ..dialogs import ask_text, confirm, tell
-from ..widgets import button, clear, column, copy, hold, row, scroll, text
+from ..widgets import button, card, clear, column, copy, hold, row, scroll, text
 from .base import Page
 from .run import SamplingDials
 
@@ -41,6 +42,38 @@ def saved_chats() -> list[dict]:
     return sorted(out, key=lambda c: -c["changed"])
 
 
+def packed(image: QImage) -> str:
+    """A picture as text: at most 1024 points wide, because the model looks at no more than that."""
+    if max(image.width(), image.height()) > 1024:
+        image = image.scaled(1024, 1024, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    flat = QImage(image.size(), QImage.Format.Format_RGB32)  # JPEG has no see-through parts; paper goes behind them
+    flat.fill(Qt.GlobalColor.white)
+    g = QPainter(flat)
+    g.drawImage(0, 0, image)
+    g.end()
+    buffer = QBuffer()
+    buffer.open(QBuffer.OpenModeFlag.WriteOnly)
+    flat.save(buffer, "JPEG", 88)
+    return "data:image/jpeg;base64," + base64.b64encode(bytes(buffer.data())).decode()
+
+
+def _thumb(data: str) -> QLabel:
+    lab, pix = QLabel(), QPixmap()
+    try:
+        pix.loadFromData(base64.b64decode(data.split(",", 1)[1]))
+    except (ValueError, IndexError):
+        pass
+    if not pix.isNull():
+        lab.setPixmap(pix.scaledToHeight(theme.px(110), Qt.TransformationMode.SmoothTransformation))
+    return lab
+
+
+def _content(turn: dict):
+    if not turn.get("images"):
+        return turn["content"]
+    return [*({"type": "image_url", "image_url": {"url": x}} for x in turn["images"]), {"type": "text", "text": turn["content"]}]
+
+
 def dressed(words: str) -> str:
     """Markdown as rich text, with code on a sheet of its own and long lines allowed to wrap."""
     if not words:
@@ -53,7 +86,7 @@ def dressed(words: str) -> str:
         look = block.blockFormat()
         if look.hasProperty(QTextFormat.Property.BlockCodeFence) or look.hasProperty(QTextFormat.Property.BlockCodeLanguage) or look.nonBreakableLines():
             look.setNonBreakableLines(False)
-            look.setBackground(theme.color(theme.p.sheet))
+            look.setBackground(theme.color(theme.p.field))
             cursor.setPosition(block.position())
             cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
             cursor.setBlockFormat(look)
@@ -75,7 +108,7 @@ class Message(QFrame):
         super().__init__()
         self.page, self.turn = page, turn
         mine = turn["role"] == "user"
-        self.setObjectName("sheet" if mine else "")
+        self.setObjectName("mine" if mine else "")
         self.body = QLabel()
         self.body.setWordWrap(True)
         self.body.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
@@ -95,7 +128,8 @@ class Message(QFrame):
         self.again = button(L("Yeniden yaz", "Write again"), page.again, "link")
         self.foot = hold(row(self.copy, self.again, self.note, spacing=14, stretch_last=True))
         self.foot.setVisible(not mine)
-        self.setLayout(column(self.unfold, self.think, self.body, self.foot, spacing=5, margins=(14, 10, 14, 10) if mine else (2, 4, 2, 6)))
+        shown = row(*[_thumb(x) for x in turn.get("images", [])], None, spacing=8)
+        self.setLayout(column(shown, self.unfold, self.think, self.body, self.foot, spacing=5, margins=(14, 10, 14, 10) if mine else (2, 4, 2, 6)))
         self.open = False
         self.show_turn()
 
@@ -126,6 +160,21 @@ class Message(QFrame):
 
 class Entry(QPlainTextEdit):
     send = Signal()
+    picture = Signal(QImage)
+
+    def canInsertFromMimeData(self, source) -> bool:
+        return source.hasImage() or source.hasUrls() or super().canInsertFromMimeData(source)
+
+    def insertFromMimeData(self, source) -> None:
+        """Pasting and dropping: a picture goes to the model, anything else is text."""
+        paths = [u.toLocalFile() for u in source.urls() if u.isLocalFile()]
+        images = [QImage(p) for p in paths if p.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"))]
+        if not images and source.hasImage():
+            images = [QImage(source.imageData())]
+        for image in images:
+            self.picture.emit(image)
+        if not images:
+            super().insertFromMimeData(source)
 
     def __init__(self):
         super().__init__()
@@ -175,6 +224,15 @@ class ChatPage(Page):
         self.entry = Entry()
         self.entry.setPlaceholderText(L("Bir şey yaz. Enter gönderir, Shift+Enter satır atlar.", "Write something. Enter sends, Shift+Enter starts a new line."))
         self.entry.send.connect(self.send)
+        self.attach = button("", self._pick_picture, tip=L("Resim ekle. Sürükleyip bırakabilir ya da yapıştırabilirsin.", "Add a picture. You can also drop or paste one."))
+        self.attach.setIcon(icons.icon("image", theme.p.ink, theme.px(20)))
+        self.attach.setIconSize(QSize(theme.px(20), theme.px(20)))
+        self.attach.setAccessibleName(L("Resim ekle", "Add a picture"))
+        self.entry.picture.connect(self.add_picture)
+        self.pictures: list[str] = []
+        self.tray = row(spacing=8)
+        self.tray_box = hold(self.tray)
+        self.tray_box.hide()
         self.go_button = button(L("Gönder", "Send"), self.send, "primary")
         self.system = QPlainTextEdit()
         self.system.setPlaceholderText(L("Örnek: Kısa ve Türkçe cevap ver.", "For example: Answer briefly."))
@@ -185,15 +243,18 @@ class ChatPage(Page):
                                         margins=(4, 0, 12, 0))))
         self.panel.setFixedWidth(theme.px(270))
         self.panel.hide()
-        entry = row(self.entry, self.go_button, spacing=10)
-        entry.setStretch(0, 1)
+        entry = row(self.attach, self.entry, self.go_button, spacing=10)
+        entry.setStretch(1, 1)
+        entry.setAlignment(self.attach, Qt.AlignmentFlag.AlignBottom)
         entry.setAlignment(self.go_button, Qt.AlignmentFlag.AlignBottom)
         self.problem = text("", "bad")
         self.problem.hide()
-        middle = column(self.area, self.problem, entry, spacing=8)
+        middle = column(self.area, self.problem, self.tray_box, entry, spacing=8)
         middle.setStretch(0, 1)
-        chats = column(button(L("Yeni sohbet", "New chat"), self.fresh), self.list, spacing=8)
-        body = row(hold(chats), hold(middle), self.panel, spacing=18)
+        middle.setContentsMargins(16, 10, 14, 14)
+        chats = card(button(L("Yeni sohbet", "New chat"), self.fresh), self.list, spacing=8, pad=10)
+        chats.layout().setStretch(1, 1)
+        body = row(chats, hold(middle, "sheet"), self.panel, spacing=14)
         body.setStretch(1, 1)
         self.frame(L("Sohbet", "Chat"),
                    L("Hiçbir şey bilgisayarından çıkmaz: model burada çalışır, konuşmalar burada saklanır.",
@@ -275,10 +336,12 @@ class ChatPage(Page):
     def _runtime(self) -> None:
         rt = self.state.runtime
         self.unload.setVisible(rt.loaded)
+        self.attach.setVisible(bool(self.chosen() and self.chosen().vision))
         if self.loading:
             self.status.setText(L("Yükleniyor. Büyük modellerde bir dakika sürebilir.", "Loading. Large models can take a minute."))
         elif rt.loaded:
-            own = L(", soru cevaplamaz; yazdığını sürdürür", ", does not answer; it writes on from what you say") if rt.own else ""
+            own = L(", soru cevaplamaz; yazdığını sürdürür. İnce ayar sayfasında öğretebilirsin", ", does not answer; it writes on. Teach it on the Fine-tune page") if rt.own and not rt.own.chat else ""
+            self.attach.setVisible(bool(rt.item.vision))
             self.status.setText(L(f"Hazır, bağlam {rt.context} token", f"Ready, context {rt.context} tokens") + own)
         elif not self.items:
             self.status.setText(L("Keşfet sayfasından bir model indir ya da kendi modelini eğit.", "Download one on the Discover page, or train your own."))
@@ -381,6 +444,35 @@ class ChatPage(Page):
         for w in self.widgets:
             w.again.setVisible(w is self.widgets[-1])
 
+    # ------------------------------------------------------------------ pictures
+    def _pick_picture(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self.window(), L("Resim ekle", "Add a picture"), str(Path.home()),
+                                              L("Resimler (*.png *.jpg *.jpeg *.webp *.bmp *.gif)", "Pictures (*.png *.jpg *.jpeg *.webp *.bmp *.gif)"))
+        if path:
+            self.add_picture(QImage(path))
+
+    def add_picture(self, image: QImage) -> None:
+        item = self.chosen()
+        if image.isNull():
+            return self._error(L("Bu resim açılamadı.", "This picture could not be opened."))
+        if not item or not item.vision:
+            return self._error(L("Bu model resim göremez. Keşfet sayfasında “Resim görebilir” yazan bir model indir.",
+                                 "This model cannot see pictures. Download one marked “Can see pictures” on the Discover page."))
+        self._error("")
+        self.pictures = [*self.pictures, packed(image)][-4:]
+        self._tray()
+
+    def _tray(self) -> None:
+        clear(self.tray)
+        for i, x in enumerate(self.pictures):
+            def drop(i=i) -> None:
+                del self.pictures[i]
+                self._tray()
+
+            self.tray.addWidget(hold(column(_thumb(x), button(L("Çıkar", "Remove"), drop, "link"), spacing=2)))
+        self.tray.addStretch(1)
+        self.tray_box.setVisible(bool(self.pictures))
+
     # ------------------------------------------------------------------ asking
     def _system(self) -> None:
         self.chat["system"] = self.system.toPlainText()
@@ -395,6 +487,9 @@ class ChatPage(Page):
             self.job.stop()
             return
         words = self.entry.toPlainText().strip()
+        if self.pictures and not words:
+            words = L("Bu resimde ne var?", "What is in this picture?")
+            self.entry.setPlainText(words)
         if not words:
             return
         if self.loading:                                  # it goes as soon as the model is there
@@ -414,6 +509,9 @@ class ChatPage(Page):
         else:
             self.space.takeAt(self.space.count() - 1)
         turn = {"role": "user", "content": words}
+        if self.pictures:
+            turn["images"], self.pictures = self.pictures, []
+            self._tray()
         self.chat["messages"].append(turn)
         self._add(turn)
         self._answer()
@@ -433,7 +531,7 @@ class ChatPage(Page):
     def _answer(self) -> None:
         rt = self.state.runtime
         self._error("")
-        messages = [{"role": m["role"], "content": m["content"]} for m in self.chat["messages"]]
+        messages = [{"role": m["role"], "content": _content(m) if rt.item.vision else m["content"]} for m in self.chat["messages"]]
         if self.chat["system"].strip():
             messages.insert(0, {"role": "system", "content": self.chat["system"].strip()})
         turn = {"role": "assistant", "content": "", "thinking": "", "model": rt.item.name}
@@ -448,6 +546,8 @@ class ChatPage(Page):
         s = self.dials.value()
         if rt.own:
             s.max_tokens = min(s.max_tokens, 200)
+            if rt.own.chat:                               # a network this small needs a steady hand
+                s.temperature = min(s.temperature, 0.2)
 
         def work(_report, stopped):
             for piece in rt.chat(messages, s, stopped):

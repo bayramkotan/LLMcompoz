@@ -120,6 +120,116 @@ def _training_error(error: Exception) -> str:
     return words
 
 
+class Tuning(QObject):
+    """Teaching a model to answer; it goes on whichever page is open."""
+
+    news = Signal()
+    ended = Signal(str)
+
+    def __init__(self, state: "State"):
+        super().__init__()
+        self.state, self.job, self.tuner, self.doing = state, None, None, ""
+        self.losses, self.evals, self.before, self.after = [], [], {}, {}
+        self.steps = self.learning = 0
+        self.seconds, self.result, self.speaker = 0.0, None, None
+        self.ticker = QTimer(self, interval=200)
+        self.ticker.timeout.connect(self._tick)
+
+    @property
+    def running(self) -> bool:
+        return self.job is not None
+
+    def start(self, item, pairs, asked, steps, batch, lr, rank, lang) -> None:
+        if self.running:
+            return
+        self.losses, self.evals, self.before, self.after = [], [], {}, {}
+        self.steps, self.learning, self.seconds, self.result, self.speaker = steps, 0, 0.0, None, None
+        self.doing = L("Model açılıyor", "Opening the model")
+        self.job = Job(lambda _r, stopped: self._work(item, pairs, asked, steps, batch, lr, rank, lang, stopped), None, lambda _r: self._end(""),
+                       lambda e: self._end(_training_error(e)), lambda: self._end(""))
+        self.ticker.start()
+        self.news.emit()
+
+    def _work(self, item, pairs, asked, steps, batch, lr, rank, lang, stopped):
+        from ..core import gguf_load, tune
+        from ..core.project import Project
+
+        own = item.kind == "own"
+        if own:
+            source = Project.load(item.path)
+            p = tune.tuned_project(source, source.chat or tune.WORDS[lang])
+            model, tok, form = p.model, p.tokenizer, tune.PlainFormat(p.chat)
+        else:
+            model, tok, f = gguf_load.load(item.path)
+            form = tune.FileFormat(f.meta)
+        self.doing = L("Öğretmeden önce ne cevap veriyor?", "What does it answer before being taught?")
+        for q in asked:
+            if stopped():
+                raise InterruptedError
+            self.before[q] = tune.answer(model, tok, form, q, 32)
+        self.doing = L("Örnekler token'lara çevriliyor", "Turning the examples into tokens")
+        t = self.tuner = tune.Tuner(model, tok, pairs, form, steps, batch, lr, rank)
+        self.learning = t.learning
+        if stopped():
+            t.stop()
+        self.doing = L("İlk ölçüm yapılıyor", "Taking the first measure")
+
+        def on_step(step, loss, _lr):
+            self.doing = ""
+            self.losses.append([step, loss])
+
+        t.run(on_step, lambda *a: self.evals.append(list(a)))
+        self.seconds = t.seconds
+        self.doing = L("Öğrenilen değişiklik ağırlıklara ekleniyor ve yazılıyor", "Adding what was learned to the weights and writing them")
+        changed = tune.merge_lora(model) if rank else []
+        for q in asked:
+            self.after[q] = tune.answer(model, tok, form, q, 32)
+        if own:
+            p.step += t.step
+            p.seconds += t.seconds
+            p.optimizer = None
+            self.result = p.save()
+        else:
+            from ..core.paths import models_dir
+
+            base = item.path.stem.split("-Q")[0].split("-F16")[0]
+            target, n = models_dir() / "compoz" / f"{base}-tuned.gguf", 2
+            while target.exists():
+                target, n = target.with_name(f"{base}-tuned-{n}.gguf"), n + 1
+            self.result = tune.write_tuned(item.path, model, changed, target)
+        self.speaker = (model, tok, form)
+        self.tuner = None
+        return True
+
+    def ask_more(self, question: str) -> None:
+        if self.speaker:
+            from ..core import tune
+
+            def done(said: str) -> None:
+                self.after[question] = said
+                self.news.emit()
+
+            Job(lambda _r, _s: tune.answer(*self.speaker, question, 40), None, done)
+
+    def _tick(self) -> None:
+        if self.tuner:
+            self.seconds = self.tuner.seconds
+        self.news.emit()
+
+    def stop(self) -> None:
+        if self.job:
+            self.job.stop()
+            if self.tuner:
+                self.tuner.stop()
+
+    def _end(self, error: str) -> None:
+        self.ticker.stop()
+        self.job = self.tuner = None
+        self.doing = ""
+        self.state.library_changed.emit()
+        self.ended.emit(error)
+
+
 class Download:
     def __init__(self, item: hub.HubFile):
         self.item, self.done, self.total, self.status, self.error = item, 0, item.size, "wait", ""
@@ -217,6 +327,7 @@ class State(QObject):
         self.runtime.listeners.append(self.runtime_changed.emit)
         self.server = Server(self.runtime, self.server_event.emit)
         self.training, self.downloads = Training(self), Downloads()
+        self.tuning = Tuning(self)
         self.downloads.finished.connect(lambda _d: self.library_changed.emit())
         self.project = Project()
         self.server_log: list[dict] = []
@@ -276,6 +387,7 @@ class State(QObject):
 
     def close(self) -> None:
         self.training.stop()
+        self.tuning.stop()
         for d in self.downloads.rows:
             self.downloads.stop(d)
         self.server.stop()

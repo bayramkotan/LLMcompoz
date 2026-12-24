@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.3
+
+- **A new look.** Deep and light grounds with real colour, cards, icons, and tokens in five colours so that neighbours can be told apart. Building, running and learning have a colour each. Eight themes, chosen from small pictures of themselves (bottom left, or View, Theme).
+- **Fine-tune**: teach a model you made to answer questions, with a ready set or your own file; its loss, and the same question before and after, are shown as it learns. A downloaded Llama, Qwen or GPT-2 model can be taught with LoRA and is written back as a GGUF file that LM Studio, Ollama and llama.cpp open. On the command line: `llmcompoz tune`.
+- A model that was taught to answer does so in the chat, in the server and, once exported, in other programs.
+- **Pictures in the chat**: add, drop or paste one for models that see. Discover marks them and fetches the part they see with.
+- **Applications that need no Python** for Windows, Linux and macOS (Apple silicon). They install PyTorch and llama.cpp into the program's own folder themselves. With a folder named `llmcompoz-data` beside it, everything stays there.
+- Two new lessons: LoRA, and models that see pictures.
+- Fixed: in Turkish, a download that lost its connection gave up at once in place of trying again.
+
 ## 0.1.2
 
 Written again from the beginning. The window of 0.1.1 did not open when installed from PyPI; this one is opened from the finished package before every release.

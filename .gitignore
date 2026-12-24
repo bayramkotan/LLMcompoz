@@ -5,6 +5,7 @@ venv/
 env/
 build/
 dist/
+dist-app/
 *.egg-info/
 .pytest_cache/
 .ruff_cache/

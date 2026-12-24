@@ -15,7 +15,7 @@ from ...core.paths import L, human_bytes, human_count
 from ...core.tokenizer import train_tokenizer
 from .. import theme
 from ..dialogs import tell
-from ..widgets import CENTER, LEFT, Canvas, Choice, Dial, Figure, Sorts, arrow, button, column, hold, row, say, text
+from ..widgets import CENTER, LEFT, Canvas, Choice, Dial, Figure, Sorts, arrow, button, card, column, hold, row, say, text
 from .base import Page
 
 MAX_TEXT = 50 << 20
@@ -40,7 +40,7 @@ class Letters(Canvas):
         step, most, base = w / n, self.counts[0][1], h - theme.px(17)
         for i, (ch, count) in enumerate(self.counts[:n]):
             tall = max(1.5, (base - 4) * count / most)
-            g.fillRect(QRectF(i * step + 2, base - tall, step - 4, tall), QColor(theme.p.ink if i < 5 else theme.p.soft))
+            g.fillRect(QRectF(i * step + 2, base - tall, step - 4, tall), QColor(theme.hue(i)))
             label = {" ": "␣", "\n": "⏎", "\t": "⇥"}.get(ch, ch)
             self.write(g, QRectF(i * step, base + 1, step, h - base), label, None, theme.mono(8.5), CENTER)
 
@@ -52,7 +52,7 @@ class TextPage(Page):
         super().__init__(state)
         self.sources = QListWidget()
         self.sources.setWordWrap(True)
-        self.sources.setFixedWidth(theme.px(250))
+        self.sources.setFixedWidth(theme.px(238))
         for c in CORPORA:
             item = QListWidgetItem(L(*c.name))
             item.setData(Qt.ItemDataRole.UserRole, c.id)
@@ -73,11 +73,13 @@ class TextPage(Page):
         left = column(self.sources, self.about, button(L("Metin dosyası aç…", "Open a text file…"), self.open_file),
                       spacing=10)
         left.setStretch(0, 1)
-        side = hold(left)
-        side.setFixedWidth(theme.px(250))
-        right = column(self.edit, row(*self.figures, None, spacing=30), self.letters, self.verdict, spacing=10)
+        left.setContentsMargins(12, 12, 12, 14)
+        side = hold(left, "sheet")
+        side.setFixedWidth(theme.px(262))
+        low = card(row(*self.figures, None, spacing=34), self.letters, self.verdict)
+        right = column(self.edit, low, spacing=14)
         right.setStretch(0, 1)
-        body = row(side, hold(right), spacing=20)
+        body = row(side, hold(right), spacing=14)
         body.setStretch(1, 1)
         self.frame(L("Metin", "Text"),
                    L("Model yalnızca okuduğu şeyi bilir. Hazır bir metinle başla ya da kendi yazılarını ver.",
@@ -214,15 +216,16 @@ class TokensPage(Page):
                            "The merges in the order they were learned. Click one to see the sentence as it was cut then."), "small")
         self.busy = text("", "small")
         self.size.setFixedWidth(theme.px(260))
-        control = row(column(self.kind, self.busy, spacing=4), self.size, None, *self.figures, spacing=26)
-        self.lower = hold(column(self.word, self.table, spacing=6))
+        control = hold(row(column(self.kind, self.busy, spacing=4), self.size, None, *self.figures, spacing=26), "sheet")
+        control.layout().setContentsMargins(16, 12, 20, 12)
+        self.lower = card(self.word, self.table, spacing=6)
         self.lower.layout().setStretch(1, 1)
         self.frame(L("Token", "Tokens"),
-                   L("Metin, sözlükteki parçalara ayrılır; ağ bu parçaların numaralarını görür. Renk koyulaştıkça parça uzundur.",
-                     "The text is cut into pieces from a vocabulary, and the network sees their numbers. The deeper the colour, the longer the piece."),
-                   control, self.sample, self.sorts, self.replay, self.said, self.lower,
+                   L("Metin, sözlükteki parçalara ayrılır; ağ bu parçaların numaralarını görür.",
+                     "The text is cut into pieces from a vocabulary, and the network sees their numbers."),
+                   control, card(self.sample, self.sorts, self.replay, self.said, spacing=12), self.lower,
                    row(None, button(L("Ağa geç", "On to the network"), lambda: self.go.emit("network"), "primary")))
-        self.layout().setStretch(6, 1)
+        self.layout().setStretch(3, 1)
         self.job = None
         self.shown = self.counted = None
         state.project_changed.connect(self.show_project)
@@ -387,36 +390,36 @@ class Diagram(Canvas):
         # the repeated part
         frame = QRectF(x - theme.px(30), edges[0] + 1, wide + theme.px(60), edges[1] - edges[0] + gap - 3)
         g.setPen(QPen(QColor(theme.p.soft), 1, Qt.PenStyle.DashLine))
-        g.setBrush(theme.color(theme.p.ink, 0.035))
-        g.drawRect(frame)
+        g.setBrush(theme.color(theme.p.accent, 0.09))
+        g.drawRoundedRect(frame, 12, 12)
         self.write(g, QRectF(frame.right() + 7, frame.center().y() - 26, w - frame.right() - 8, 30), f"× {c.n_layer}", None,
                    theme.font(17, True, "Compoz Display"))
         self.write(g, QRectF(frame.right() + 8, frame.center().y() + 4, w - frame.right() - 8, 18), L("katman", "layers"), theme.p.soft, theme.font(9))
-        arrow(g, QPointF(spine, bottom + theme.px(3)), QPointF(spine, top - 6), theme.p.ink, 2)
+        arrow(g, QPointF(spine, bottom + theme.px(3)), QPointF(spine, top - 6), theme.p.green, 2.4)
         # the main road goes round each part, which only adds to it
         g.setBrush(Qt.BrushStyle.NoBrush)
         for part, before in (("attention", "norm1"), ("mlp", "norm2")):
             a, b = self.boxes[before], self.boxes[part]
             side = x - theme.px(17)
-            g.setPen(QPen(QColor(theme.p.ink), 1.5))
+            g.setPen(QPen(QColor(theme.p.green), 2))
             low, high = a.bottom() + gap * 0.45, b.top() - gap * 0.45
             g.drawPolyline([QPointF(spine, low), QPointF(side, low), QPointF(side, high), QPointF(spine - 5, high)])
-            g.setBrush(QColor(theme.p.room))
+            g.setBrush(QColor(theme.p.sheet))
             g.drawEllipse(QPointF(spine, high), 5, 5)
             g.drawLine(QPointF(spine - 3, high), QPointF(spine + 3, high))
             g.drawLine(QPointF(spine, high - 3), QPointF(spine, high + 3))
             g.setBrush(Qt.BrushStyle.NoBrush)
-        inks = {"attention": theme.p.cyan, "mlp": theme.p.ink}
+        inks = {"attention": theme.p.cyan, "mlp": theme.p.violet}
         for r in rows:
             if r is None:
                 continue
             part, name, note, _ = r
             box = self.boxes[part]
             here = part == self.part
-            face = QColor(inks.get(part, theme.p.sheet)) if part in inks else QColor(theme.p.sheet)
+            face = QColor(inks[part]) if part in inks else theme.color(theme.p.field)
             g.setBrush(face)
-            g.setPen(QPen(QColor(theme.p.magenta if here else theme.p.soft), 2.5 if here else 1))
-            g.drawRect(box)
+            g.setPen(QPen(theme.color(theme.p.magenta) if here else theme.mix(face.name(), theme.p.soft, 0.5), 3 if here else 1))
+            g.drawRoundedRect(box, 8, 8)
             ink = theme.on(face) if part in inks else QColor(theme.p.ink)
             if part == "attention":
                 third = box.width() / 3
@@ -425,7 +428,9 @@ class Diagram(Canvas):
                            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 for i, (letter, ink_) in enumerate((("Q", "#FFFFFF"), ("K", theme.p.magenta), ("V", theme.p.yellow))):
                     cell = QRectF(box.x() + i * third + 6, box.y() + box.height() * 0.52, third - 12, box.height() * 0.36)
-                    g.fillRect(cell, QColor(ink_))
+                    g.setPen(Qt.PenStyle.NoPen)
+                    g.setBrush(QColor(ink_))
+                    g.drawRoundedRect(cell, 5, 5)
                     self.write(g, cell, letter, theme.on(QColor(ink_)), theme.mono(9.5, True), CENTER)
             else:
                 self.write(g, box.adjusted(10, 0, -10, 0), name, ink, theme.font(10, part == "mlp"), LEFT if note else CENTER)
@@ -435,7 +440,7 @@ class Diagram(Canvas):
             box = self.boxes["attention"]
             spot = QRectF(box.right() - 4, box.bottom() - 9, 15, 15)
             self.boxes["position"] = spot.adjusted(-3, -3, 3, 3)
-            g.setBrush(QColor(theme.p.room))
+            g.setBrush(QColor(theme.p.sheet))
             g.setPen(QPen(QColor(theme.p.magenta if self.part == "position" else theme.p.soft), 1.5))
             g.drawEllipse(spot)
             self.write(g, spot, "↻", None, theme.font(9), CENTER)
@@ -479,13 +484,13 @@ class Ledger(Canvas):
     def draw(self, g, w, h) -> None:
         names = {"tokens": L("Token tablosu", "Token table"), "positions": L("Konum tablosu", "Position table"), "attention": L("Dikkat", "Attention"),
                  "mlp": L("Düşünme katmanı", "Thinking layer"), "norms": L("Normalleştirme", "Normalising"), "output": L("Çıkış tablosu", "Output table")}
-        inks = {"tokens": theme.p.soft, "positions": theme.p.yellow, "attention": theme.p.cyan, "mlp": theme.p.ink, "norms": theme.p.magenta,
-                "output": theme.p.rule}
+        inks = {"tokens": theme.p.soft, "positions": theme.p.yellow, "attention": theme.p.cyan, "mlp": theme.p.violet, "norms": theme.p.magenta,
+                "output": theme.p.green}
         parts = {k: v for k, v in self.cfg.parts().items() if v}
         total, x = sum(parts.values()), 0.0
         for k, v in parts.items():
             wide = w * v / total
-            g.fillRect(QRectF(x, 0, max(1.5, wide - 1), theme.px(20)), QColor(inks[k]))
+            g.fillRect(QRectF(x, 0, max(2, wide - 2), theme.px(20)), QColor(inks[k]))
             x += wide
         for i, (k, v) in enumerate(parts.items()):
             y = theme.px(30) + i * theme.px(20)
@@ -532,11 +537,12 @@ class NetworkPage(Page):
         self.total = Figure(L("parametre", "parameters"))
         self.compare, self.problem = text("", "soft"), text("", "bad")
         left = hold(column(text(L("Boy", "Size"), "head"), self.size, self.layers, self.heads, self.width_, self.context,
-                           text(L("Tarif", "Recipe"), "head"), self.recipe, grid, None, spacing=10, margins=(1, 0, 0, 0)))
-        left.setFixedWidth(theme.px(244))
-        right = hold(column(self.total, self.ledger, self.compare, self.problem, None, spacing=10))
-        right.setFixedWidth(theme.px(222))
-        body = row(left, self.diagram, right, spacing=10)
+                           text(L("Tarif", "Recipe"), "head"), self.recipe, grid, None, spacing=10, margins=(14, 12, 14, 12)), "sheet")
+        left.setFixedWidth(theme.px(272))
+        right = hold(column(card(self.total, self.ledger, self.compare, self.problem), None))
+        right.setFixedWidth(theme.px(256))
+        middle = hold(column(self.diagram, margins=(6, 8, 6, 8)), "sheet")
+        body = row(left, middle, right, spacing=12)
         body.setStretch(1, 1)
         self.frame(L("Ağ", "Network"),
                    L("Token'lar aşağıdan girer, katmanlardan geçer, yukarıdan bir sonraki token'ın olasılıkları çıkar. Bir parçaya tıkla, ne yaptığını oku.",

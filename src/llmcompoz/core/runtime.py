@@ -5,7 +5,7 @@ import json
 import threading
 import time
 import urllib.error
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Iterator
 
 from . import machine
@@ -61,7 +61,7 @@ class Runtime:
                     if item.info is None:
                         raise EngineError(item.error or "this file cannot be read")
                     self.engine.start(item.path, context or settings()["context"] or machine.comfortable_context(item.info),
-                                      item.info.is_embedding, should_stop, item.id)
+                                      item.info.is_embedding, should_stop, item.id, item.vision)
                 self.item = item
             finally:
                 self._tell()
@@ -80,8 +80,13 @@ class Runtime:
         if not self.loaded:
             raise EngineError("no model is loaded")
         if self.own:
-            # our own models were never taught to answer; they write on from the last thing that was said
-            yield from self._own(next((m["content"] for m in reversed(messages) if m["role"] == "user"), ""), s, should_stop)
+            said = next((_words(m["content"]) for m in reversed(messages) if m["role"] == "user"), "")
+            words = self.own.chat
+            if words:                                     # taught to answer (tune.py)
+                s = replace(s, stop=[*s.stop, "\n" + words["user"]])
+                yield from self._own(f"{words['user']} {said.strip()}\n{words['answer']}", s, should_stop, True)
+            else:                                         # never taught that: it writes on from what was said
+                yield from self._own(said, s, should_stop)
         else:
             yield from self._engine("/v1/chat/completions", {"messages": messages}, s, should_stop)
 
@@ -93,15 +98,17 @@ class Runtime:
         else:
             yield from self._engine("/v1/completions", {"prompt": prompt}, s, should_stop)
 
-    def _own(self, prompt: str, s: Sampling, should_stop) -> Iterator[Piece]:
+    def _own(self, prompt: str, s: Sampling, should_stop, trim: bool = False) -> Iterator[Piece]:
         from .sampler import generate
 
         with self.lock:
             own, n, begun = self.own, 0, time.perf_counter()
             for step in generate(own.model, own.tokenizer, prompt, s, should_stop):
                 n += 1
-                if step.text:
-                    yield Piece(step.text)
+                text = step.text.lstrip() if trim else step.text
+                if text:
+                    trim = False
+                    yield Piece(text)
         yield Piece(done=True, tokens=n, prompt_tokens=len(own.tokenizer.encode(prompt)),
                     per_second=n / max(1e-6, time.perf_counter() - begun),
                     reason="length" if n >= s.max_tokens else "stop")
@@ -149,6 +156,11 @@ class Runtime:
         if not last.per_second and begun:
             last.per_second = n / max(1e-6, time.perf_counter() - begun)
         yield last
+
+
+def _words(content) -> str:
+    """The text of a message, whether it is plain or a list of texts and pictures."""
+    return content if isinstance(content, str) else " ".join(x.get("text", "") for x in content or [])
 
 
 def error_text(error: urllib.error.HTTPError) -> str:

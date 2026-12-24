@@ -7,7 +7,7 @@ import tempfile
 from importlib import resources
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QSettings, Qt, QTimer, QUrl
+from PySide6.QtCore import QByteArray, QSettings, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
 from PySide6.QtWidgets import QApplication, QButtonGroup, QHBoxLayout, QLabel, QMainWindow, QStackedWidget, QVBoxLayout, QWidget
 
@@ -15,14 +15,16 @@ from .. import __version__
 from ..core import shortcut
 from ..core.paths import L, data_dir, human_bytes, settings
 from ..learn.lessons import lesson
-from . import theme
-from .dialogs import EngineDialog, SettingsDialog, TorchDialog, about, confirm, tell
+from . import icons, theme
+from .dialogs import EngineDialog, SettingsDialog, ThemeDialog, TorchDialog, about, confirm, tell
+from .pages.base import area_color
 from .pages.chat import ChatPage
 from .pages.home import HomePage
 from .pages.learn import AcademyPage, ComparePage
 from .pages.make import NetworkPage, TextPage, TokensPage
 from .pages.ready import DiscoverPage, LibraryPage, ServerPage
 from .pages.run import TrainingPage, WritePage, XrayPage
+from .pages.tune import TunePage
 from .state import State
 from .strip import STAGES, Strip
 from .widgets import Choice, Code, Job, button, clear, column, hold, prose, row, scroll, text
@@ -33,13 +35,13 @@ SITE = "https://github.com/bayramkotan/LLMcompoz"
 def groups() -> list[tuple[str, list[tuple[str, str]]]]:
     return [("", [("home", L("Başlangıç", "Home"))]),
             (L("Kendi modelini kur", "Build your own"), [("text", L("Metin", "Text")), ("tokens", L("Token", "Tokens")), ("network", L("Ağ", "Network")),
-                                                         ("training", L("Eğitim", "Training")), ("write", L("Yazdır", "Write")), ("xray", L("Röntgen", "X-ray"))]),
+                                                         ("training", L("Eğitim", "Training")), ("write", L("Yazdır", "Write")), ("tune", L("İnce ayar", "Fine-tune")), ("xray", L("Röntgen", "X-ray"))]),
             (L("Hazır model çalıştır", "Run ready-made ones"), [("library", L("Kitaplık", "Library")), ("discover", L("Keşfet", "Discover")),
                                                                 ("chat", L("Sohbet", "Chat")), ("server", L("Sunucu", "Server"))]),
             (L("Öğren", "Learn"), [("academy", L("Akademi", "Academy")), ("compare", L("Yan yana", "Side by side"))])]
 
 
-PAGES = {"home": HomePage, "text": TextPage, "tokens": TokensPage, "network": NetworkPage, "training": TrainingPage, "write": WritePage, "xray": XrayPage,
+PAGES = {"home": HomePage, "text": TextPage, "tokens": TokensPage, "network": NetworkPage, "training": TrainingPage, "write": WritePage, "tune": TunePage, "xray": XrayPage,
          "library": LibraryPage, "discover": DiscoverPage, "chat": ChatPage, "server": ServerPage, "academy": AcademyPage, "compare": ComparePage}
 
 
@@ -107,8 +109,8 @@ class Window(QMainWindow):
         self.pages: dict[str, QWidget] = {}
         self.current = "home"
         self.store = QSettings(str(data_dir() / "window.ini"), QSettings.Format.IniFormat)
-        self.resize(1360, 860)
-        self.setMinimumSize(1060, 640)
+        self.resize(1440, 900)
+        self.setMinimumSize(1160, 660)
         place = self.store.value("geometry")
         if isinstance(place, QByteArray):
             self.restoreGeometry(place)
@@ -116,6 +118,8 @@ class Window(QMainWindow):
         self.news.timeout.connect(self.check_updates)
         state.training.news.connect(self._status)
         state.training.ended.connect(lambda _e: self._status())
+        state.tuning.news.connect(self._status)
+        state.tuning.ended.connect(lambda _e: self._status())
         state.downloads.changed.connect(self._status)
         state.runtime_changed.connect(self._status)
         state.downloads.finished.connect(lambda d: self.say(L(f"{d.name} indi.", f"{d.name} has been downloaded.")))
@@ -138,14 +142,18 @@ class Window(QMainWindow):
         side = QWidget()
         side.setObjectName("side")
         side.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        side.setFixedWidth(theme.px(192))
+        side.setFixedWidth(theme.px(206))
         box = QVBoxLayout(side)
-        box.setContentsMargins(0, 14, 0, 12)
-        box.setSpacing(0)
+        box.setContentsMargins(12, 16, 12, 12)
+        box.setSpacing(1)
         name = QLabel("LLMcompoz")
         name.setFont(theme.font(15, True, "Compoz Display"))
-        name.setStyleSheet("font-family: 'Compoz Display'; font-size: %spt; font-weight: 700; padding: 0 0 10px 12px;" % theme.pt(15))
-        box.addWidget(name)
+        name.setStyleSheet("font-family: 'Compoz Display'; font-size: %spt; font-weight: 700; color: #FFFFFF;" % theme.pt(15))
+        badge = QLabel()
+        badge.setPixmap(icon().pixmap(theme.px(30), theme.px(30)))
+        head = row(badge, name, None, spacing=9)
+        head.setContentsMargins(6, 0, 0, 8)
+        box.addLayout(head)
         self.group = QButtonGroup(self)
         for title, rows in groups():
             if title:
@@ -154,12 +162,18 @@ class Window(QMainWindow):
                 box.addWidget(lab)
             for key, words in rows:
                 b = button(words, lambda k=key: self.show_page(k))
+                b.setIcon(icons.icon(key, "#FFFFFF" if key == "home" or theme.p.name[1] == "High contrast" else area_color(key, True), theme.px(18)))
+                b.setIconSize(QSize(theme.px(18), theme.px(18)))
                 b.setCheckable(True)
                 b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
                 self.group.addButton(b)
                 self.buttons[key] = b
                 box.addWidget(b)
         box.addStretch(1)
+        looks = button(L(f"Tema: {L(*theme.p.name)}", f"Theme: {L(*theme.p.name)}"), self.choose_theme)
+        looks.setIcon(icons.icon("palette", "#CDD5F0", theme.px(18)))
+        looks.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        box.addWidget(looks)
         self.strip = Strip(self.state)
         self.strip.go.connect(self.show_page)
         self.stack = QStackedWidget()
@@ -207,7 +221,7 @@ class Window(QMainWindow):
             if key == "home":
                 page.quick.connect(self._quick)
             for signal, target in (("chat", self._chat), ("xray", self._xray), ("compare", self._compare)):
-                if key in ("home", "library", "discover") and hasattr(page, signal):
+                if key in ("home", "library", "discover", "tune") and hasattr(page, signal):
                     getattr(page, signal).connect(target)
             self.pages[key] = page
             self.stack.addWidget(scroll(page))
@@ -280,6 +294,7 @@ class Window(QMainWindow):
         a.setChecked(settings()["explain_open"])
         a.setShortcut("F9")
         a.toggled.connect(self._notes)
+        add(m, L("Tema…", "Theme…"), self.choose_theme)
         m = bar.addMenu(L("&Araçlar", "&Tools"))
         add(m, L("PyTorch'u kur ya da güncelle…", "Install or update PyTorch…"), lambda: TorchDialog(self).exec() and self.state.project_changed.emit())
         add(m, L("llama.cpp'yi kur ya da güncelle…", "Install or update llama.cpp…"), lambda: EngineDialog(self).exec() and self.state.runtime_changed.emit())
@@ -297,7 +312,7 @@ class Window(QMainWindow):
 
     def _place_notes(self) -> None:
         """The notes give way in a narrow window, and in the academy, which says it all itself."""
-        self.notes.setVisible(settings()["explain_open"] and self.current != "academy" and not self.pages[self.current].wide and self.width() >= theme.px(1190))
+        self.notes.setVisible(settings()["explain_open"] and self.current != "academy" and not self.pages[self.current].wide and self.width() >= theme.px(1220))
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -308,6 +323,9 @@ class Window(QMainWindow):
         settings()["explain_open"] = on
         self._place_notes()
         self.notes.refresh(True)
+
+    def choose_theme(self) -> None:
+        ThemeDialog(self, lambda: QTimer.singleShot(0, self, self.build)).exec()
 
     def settings(self) -> None:
         SettingsDialog(self, self.state, lambda: QTimer.singleShot(0, self, self.build)).exec()
@@ -329,6 +347,9 @@ class Window(QMainWindow):
         if run.running:
             step = run.project.losses[-1][0] if run.project.losses else 0
             bits.append(L(f"Eğitim: {step} / {run.target}", f"Training: {step} / {run.target}"))
+        tuning = self.state.tuning
+        if tuning.running:
+            bits.append(L("İnce ayar: ", "Fine-tuning: ") + f"{tuning.losses[-1][0] if tuning.losses else 0} / {tuning.steps}")
         if d:
             bits.append(L(f"İniyor: {d.name} %{100 * d.done / max(1, d.total):.0f}", f"Downloading {d.name}: {100 * d.done / max(1, d.total):.0f}%"))
         if self.state.server.running:
@@ -373,7 +394,7 @@ class Window(QMainWindow):
 def with_marks(sheet: str) -> str:
     """Style sheets take pictures from files only, so the tick and the arrows are written out in the theme's colours."""
     folder = Path(tempfile.gettempdir()) / f"llmcompoz-{os.getuid() if hasattr(os, 'getuid') else 'u'}"
-    marks = {"@CHECK@": ("M3 8.5l3.2 3.2L13 5", theme.p.room, 2.4), "@DOWN@": ("M3 5.5l5 5 5-5", theme.p.soft, 2), "@UP@": ("M3 10.5l5-5 5 5", theme.p.soft, 2)}
+    marks = {"@CHECK@": ("M3 8.5l3.2 3.2L13 5", theme.on(theme.color(theme.p.accent)).name(), 2.4), "@DOWN@": ("M3 5.5l5 5 5-5", theme.p.soft, 2), "@UP@": ("M3 10.5l5-5 5 5", theme.p.soft, 2)}
     for mark, (path, ink, wide) in marks.items():
         target = folder / f"{mark.strip('@').lower()}-{ink.strip('#')}.svg"
         try:

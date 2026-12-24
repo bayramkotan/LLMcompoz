@@ -25,6 +25,7 @@ from pathlib import Path
 
 from .hub import Cancelled, HubError, _open, fetch
 from .machine import NO_WINDOW, cores, gpus
+from .deps import clean_env
 from .paths import L, data_dir, settings
 
 RELEASES = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=20"
@@ -65,7 +66,7 @@ def version(path: Path) -> str:
 
 
 def _env(path: Path) -> dict:
-    env = dict(os.environ)
+    env = clean_env()
     if os.name != "nt":                                   # its libraries lie beside it
         key = "DYLD_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH"
         env[key] = str(path.resolve().parent) + (os.pathsep + env[key] if env.get(key) else "")
@@ -95,7 +96,8 @@ def find_build(variant: str) -> dict:
     if not pattern:
         raise EngineError(f"there is no {variant} build for this computer")
     try:
-        with _open(os.environ.get("LLMCOMPOZ_ENGINE_FEED", RELEASES), {"Authorization": ""}) as r:
+        token = os.environ.get("GITHUB_TOKEN")
+        with _open(os.environ.get("LLMCOMPOZ_ENGINE_FEED", RELEASES), {"Authorization": f"Bearer {token}" if token else ""}) as r:
             releases = json.load(r)
     except HubError as error:
         raise EngineError(str(error).replace("Hugging Face'e", "GitHub'a").replace("Hugging Face", "GitHub")) from None
@@ -177,7 +179,8 @@ class Engine:
     def base(self) -> str:
         return f"http://127.0.0.1:{self.port}"
 
-    def start(self, model: Path, context: int, embeddings: bool = False, should_stop=None, name: str = "") -> None:
+    def start(self, model: Path, context: int, embeddings: bool = False, should_stop=None, name: str = "",
+              vision: Path | None = None) -> None:
         self.stop()
         program = locate()
         if program is None:
@@ -192,6 +195,8 @@ class Engine:
             args.append("--embedding")
         if name:                                          # otherwise answers carry the file's whole path
             args += ["--alias", name]
+        if vision:                                        # the part that turns pictures into tokens
+            args += ["--mmproj", str(vision)]
         self.log.clear()
         # the key goes through the environment: a command line can be read by every user of the computer
         env = dict(_env(program), LLAMA_API_KEY=self.key)

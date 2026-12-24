@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=LLMcompoz
+GenericName=Language model workbench
+Comment=Build a language model from nothing, or run ready-made ones
+Exec=llmcompoz
+Icon=llmcompoz
+Terminal=false
+Categories=Education;Science;

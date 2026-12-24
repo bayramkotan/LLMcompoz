@@ -15,7 +15,7 @@ from ...learn.lessons import LESSONS, lesson
 from .. import theme
 from ..demos import DEMOS
 from ..dialogs import tell
-from ..widgets import Choice, Code, button, clear, column, hold, prose, row, scroll, text
+from ..widgets import Choice, Code, button, card, clear, column, hold, prose, row, scroll, text
 from .base import Page
 
 
@@ -90,7 +90,7 @@ class AcademyPage(Page):
             add(hold(column(f, margins=(16, 12, 16, 12)), "sheet"))
         if one.demo:
             add(text(L("Dene", "Try it"), "head"))
-            add(DEMOS[one.demo]())
+            add(card(DEMOS[one.demo]()))
         if one.ask:
             self._ask(one.ask)
         if deep and one.code:
@@ -183,10 +183,11 @@ class ComparePage(Page):
         self.tree.header().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.tree.header().setStretchLastSection(True)
         self.tree.currentItemChanged.connect(self._part)
+        whole = card(self.tree, pad=10)
         self.frame(L("Yan yana", "Side by side"),
                    L("Solda senin ağın, sağda indirdiğin model. Parçalar aynıdır; değişen sayıları ve birkaç tercihtir.",
                      "Your network on the left, a downloaded model on the right. The parts are the same; what differs is their size and a few choices."),
-                   row(self.pick, self.build, None, spacing=12), self.said, self.tree)
+                   row(self.pick, self.build, None, spacing=12), self.said, whole)
         self.layout().setStretch(3, 1)
         self.item: library.Item | None = None
         self.visitor: library.Item | None = None

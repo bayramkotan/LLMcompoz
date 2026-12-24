@@ -6,7 +6,7 @@ import traceback
 from collections.abc import Callable
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFontMetricsF, QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QLayout, QPlainTextEdit,
                                QProgressBar, QPushButton, QScrollArea, QSizePolicy, QSlider, QVBoxLayout, QWidget)
 
@@ -157,6 +157,11 @@ def hold(layout: QLayout, name: str = "") -> QWidget:
     return w
 
 
+def card(*items, spacing: int = 10, pad: int = 16) -> QWidget:
+    """Things that belong together, on a sheet of their own."""
+    return hold(column(*items, spacing=spacing, margins=(pad, pad - 2, pad, pad - 2)), "sheet")
+
+
 def clear(layout: QLayout) -> None:
     while layout.count():
         item = layout.takeAt(0)
@@ -206,17 +211,20 @@ class Choice(QWidget):
         super().__init__()
         self.group = QButtonGroup(self)
         self.values = [v for v, _ in options]
-        box = row(spacing=0)
+        box = row(spacing=0 if kind == "tab" else 2)
         for i, (_, words) in enumerate(options):
             b = button(words, kind=kind)
             b.setCheckable(True)
-            if kind == "tab":                             # bold when chosen, so leave it the room
-                b.setMinimumWidth(int(QFontMetricsF(theme.font(10, True)).horizontalAdvance(words)) + 20)
+            # bold when chosen, so leave it the room
+            b.setMinimumWidth(int(QFontMetricsF(theme.font(10, True)).horizontalAdvance(words)) + (20 if kind == "tab" else 24))
             self.group.addButton(b, i)
             box.addWidget(b)
         if kind == "tab":
             box.addStretch(1)
-        self.setLayout(box)
+            self.setLayout(box)
+        else:
+            box.setContentsMargins(3, 3, 3, 3)
+            self.setLayout(row(hold(box, "segments")))
         self.set(value if value is not None else self.values[0])
         self.group.idClicked.connect(lambda i: self.changed.emit(self.values[i]))
 
@@ -346,7 +354,7 @@ class Code(QWidget):
 
     def _fit(self) -> None:
         lines = int(self.edit.document().size().height())
-        self.edit.setFixedHeight(int((lines + 0.6) * QFontMetricsF(self.edit.font()).lineSpacing()) + 6)
+        self.edit.setFixedHeight(int((lines + 0.6) * QFontMetricsF(self.edit.font()).lineSpacing()) + 24)
 
 
 # ------------------------------------------------------------------ drawing
@@ -384,8 +392,7 @@ RIGHT = Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
 class Sorts(Canvas):
     """A text as pieces of type, one for each token: the picture this program is built around.
 
-    The colour says how long a token had to be learned: bare bytes are paper, long merges are deep cyan. A list of
-    shares colours them by the model's surprise instead.
+    Neighbours take different colours. A list of shares colours them by something measured instead.
     """
 
     clicked = Signal(int)
@@ -447,13 +454,12 @@ class Sorts(Canvas):
         self._lay_out(w)
         for i, ((label, number), box) in enumerate(zip(self.pieces, self.boxes)):
             if self.shades is not None:
-                share = self.shades[i]
+                face = theme.mix(theme.p.field, self.shade_color or theme.p.cyan, 0.06 + self.shades[i] * 0.8)
             else:
-                share = min(1.0, max(0, len(label) - 1) / 9)
-            face = theme.mix(theme.p.sheet, self.shade_color or theme.p.cyan, share * 0.85)
-            g.setPen(QPen(QColor(theme.p.ink if i == self.selected else theme.p.rule), 2 if i == self.selected else 1))
+                face = theme.tint(i)
+            g.setPen(QPen(theme.color(theme.p.ink) if i == self.selected else theme.mix(face.name(), theme.p.ink, 0.14), 2 if i == self.selected else 1))
             g.setBrush(face)
-            g.drawRoundedRect(QRectF(box).adjusted(0.5, 0.5, -0.5, -0.5), 2, 2)
+            g.drawRoundedRect(QRectF(box).adjusted(0.5, 0.5, -0.5, -0.5), 5, 5)
             g.setPen(QPen(theme.mix(face.name(), theme.p.ink, 0.45), 1))         # the nick, which shows which way is up
             g.drawLine(box.center().x() - 4, box.bottom() - 3, box.center().x() + 4, box.bottom() - 3)
             self.write(g, box.adjusted(0, -2, 0, -2), label, theme.on(face), theme.mono(11), CENTER)
@@ -509,7 +515,7 @@ class Bars(Canvas):
                        None, theme.mono(9, strong), RIGHT)
             g.setPen(Qt.PenStyle.NoPen)
             g.setBrush(QColor(theme.p.magenta if strong else self.color or theme.p.cyan))
-            g.drawRect(QRectF(left, y + 4, max(1.0, (w - left - right) * value / most), step - 8))
+            g.drawRoundedRect(QRectF(left, y + 3, max(3.0, (w - left - right) * value / most), step - 7), 4, 4)
             self.write(g, QRect(w - right + 6, y, right - 6, step), f"{value:.1%}" if value >= 0.0005 else "<0.1%", theme.p.soft, theme.mono(8.5))
 
 
@@ -550,10 +556,10 @@ class LossChart(Canvas):
             g.drawLine(QPointF(plot.left(), y), QPointF(plot.right(), y))
             self.write(g, QRectF(plot.right() + 6, y - 8, right, 16), L("hiç bilmeyen", "knows nothing"), theme.p.soft, theme.font(8.5))
         if not self.losses and not self.evals:
-            words = QRectF(plot.center().x() - 190, plot.center().y() - 14, 380, 28)
-            g.fillRect(words, QColor(theme.p.room))
+            words = QRectF(plot.x() + 4, plot.center().y() - 24, plot.width() + right - 8, 48)
+            g.fillRect(words, QColor(theme.p.sheet))
             self.write(g, words, L("Eğitim başlayınca kayıp burada çizilir.", "The loss is drawn here once training starts."),
-                       theme.p.soft, theme.font(10), CENTER)
+                       theme.p.soft, theme.font(10), CENTER | Qt.TextFlag.TextWordWrap)
             return
         if len(self.losses) > 1:
             shown = self.losses[::max(1, len(self.losses) // 800)]
@@ -564,7 +570,15 @@ class LossChart(Canvas):
             for i, (s, _) in enumerate(shown):
                 near = shown[max(0, i - min(i, reach)):i + min(i, reach) + 1]
                 smooth.append(at(s, sum(v for _, v in near) / len(near)))
-            g.setPen(QPen(QColor(theme.p.cyan), 2.2))
+            under = QPolygonF([QPointF(smooth[0].x(), plot.bottom()), *smooth, QPointF(smooth[-1].x(), plot.bottom())])
+            wash = QLinearGradient(0, plot.top(), 0, plot.bottom())
+            wash.setColorAt(0, theme.color(theme.p.cyan, 0.35))
+            wash.setColorAt(1, theme.color(theme.p.cyan, 0.02))
+            g.setPen(Qt.PenStyle.NoPen)
+            g.setBrush(wash)
+            g.drawPolygon(under)
+            g.setBrush(Qt.BrushStyle.NoBrush)
+            g.setPen(QPen(QColor(theme.p.cyan), 2.6))
             g.drawPolyline(QPolygonF(smooth))
         hidden = [(e[0], e[2]) for e in self.evals if e[2] is not None]
         if hidden:

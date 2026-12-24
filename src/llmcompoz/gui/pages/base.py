@@ -1,12 +1,38 @@
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QRectF, Qt, Signal
 from PySide6.QtWidgets import QWidget
 
 from ...core import deps
 from ...core.paths import L
 from ..dialogs import EngineDialog, TorchDialog
-from ..widgets import Job, Notice, column, text
+from .. import icons, theme
+from ..widgets import Canvas, Job, Notice, column, row, text
+
+
+AREAS = {"text": "cyan", "tokens": "cyan", "network": "cyan", "training": "cyan", "write": "cyan", "tune": "cyan", "xray": "cyan",
+         "library": "magenta", "discover": "magenta", "chat": "magenta", "server": "magenta", "academy": "yellow", "compare": "yellow"}
+
+
+def area_color(key: str, deep: bool = False) -> str:
+    """deep: for the menu on the left, whose ground is dark in every theme."""
+    return getattr(theme.THEMES["night"] if deep else theme.p, AREAS.get(key, "accent"))
+
+
+class Mark(Canvas):
+    """The page's icon on a tile of its area's colour."""
+
+    def __init__(self, key: str):
+        super().__init__()
+        self.key = key
+        self.setFixedSize(theme.px(46), theme.px(46))
+
+    def draw(self, g, w, h) -> None:
+        color = area_color(self.key)
+        g.setPen(Qt.PenStyle.NoPen)
+        g.setBrush(theme.color(color))
+        g.drawRoundedRect(QRectF(0, 0, w, h), 12, 12)
+        icons.paint(g, self.key, QRectF(w * 0.2, h * 0.2, w * 0.6, h * 0.6), theme.on(theme.color(color)).name())
 
 
 class Page(QWidget):
@@ -32,8 +58,10 @@ class Page(QWidget):
         """The page comes into view."""
 
     def frame(self, title: str, lead: str, *body, spacing: int = 14):
-        self.setLayout(column(column(text(title, "title"), text(lead, "lead"), spacing=2), *body, spacing=spacing,
-                              margins=(28, 20, 26, 18)))
+        head = row(Mark(self.key), column(text(title, "title"), text(lead, "lead"), spacing=1), spacing=14)
+        head.setStretch(1, 1)
+        self.setLayout(column(head, *body, spacing=spacing,
+                              margins=(24, 18, 22, 16)))
 
     def work(self, *args) -> Job:
         job = Job(*args)

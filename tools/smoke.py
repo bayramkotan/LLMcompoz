@@ -6,25 +6,32 @@ import os
 import tempfile
 import time
 
-os.environ["QT_QPA_PLATFORM"] = "offscreen"
-os.environ["LLMCOMPOZ_QUIET"] = "1"
-os.environ["LLMCOMPOZ_HOME"] = tempfile.mkdtemp()
 
-from PySide6.QtWidgets import QApplication
+def run() -> int:
+    os.environ["QT_QPA_PLATFORM"] = "offscreen"
+    os.environ["LLMCOMPOZ_QUIET"] = "1"
+    os.environ["LLMCOMPOZ_HOME"] = tempfile.mkdtemp()
 
-import llmcompoz
-from llmcompoz.gui import app, theme
+    from PySide6.QtWidgets import QApplication
 
-qt = QApplication([])
-theme.load_fonts()
-assert not app.icon().isNull(), "the icon is missing"
-window = app.Window(app.State())
-window.show()
-for key in app.PAGES:
-    window.show_page(key)
-    end = time.time() + 0.3
-    while time.time() < end:
-        qt.processEvents()
-    assert not window.grab().isNull(), key
-window.close()
-print(f"llmcompoz {llmcompoz.__version__} from {llmcompoz.__file__}: {len(app.PAGES)} pages open")
+    import llmcompoz
+    from llmcompoz.gui import app, theme
+
+    qt = QApplication([])
+    theme.load_fonts()
+    assert not app.icon().isNull(), "the icon is missing"
+    window = app.Window(app.State())
+    window.show()
+    for key in app.PAGES:
+        window.show_page(key)
+        end = time.time() + 0.3
+        while time.time() < end:
+            qt.processEvents()
+        assert not window.grab().isNull(), key
+    window.close()
+    print(f"llmcompoz {llmcompoz.__version__} from {llmcompoz.__file__}: {len(app.PAGES)} pages open")
+    return 0
+
+
+if __name__ == "__main__":
+    run()
